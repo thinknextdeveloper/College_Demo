@@ -15,17 +15,20 @@ export const loadSession = createAsyncThunk('auth/loadSession', async (_, { reje
   }
 });
 
-export const loginUser = createAsyncThunk('auth/loginUser', async (credentials, { rejectWithValue }) => {
-  try {
-    const res = await apiClient.post('/auth/login', credentials);
-    const { accessToken, refreshToken, user } = res.data.data;
-    localStorage.setItem('erp_access_token', accessToken);
-    if (refreshToken) localStorage.setItem('erp_refresh_token', refreshToken);
-    return user;
-  } catch (err) {
-    return rejectWithValue(extractApiError(err, 'Login failed. Please check your credentials.'));
-  }
-});
+export const loginUser = createAsyncThunk(
+  'auth/login',
+  async ({ collegeCode, username, password, loginType }, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.post('/auth/login', { collegeCode, username, password, loginType });
+
+      const { accessToken, refreshToken, user } = res.data.data;
+      localStorage.setItem('erp_access_token', accessToken);
+      if (refreshToken) localStorage.setItem('erp_refresh_token', refreshToken);
+      return user;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Login failed. Please check your credentials.'));
+    }
+  });
 
 export const logoutUser = createAsyncThunk('auth/logoutUser', async (_, { rejectWithValue }) => {
   try {

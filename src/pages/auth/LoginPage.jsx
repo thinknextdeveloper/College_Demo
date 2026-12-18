@@ -8,12 +8,12 @@ import { clearAuthError, loginUser } from '../../redux/slices/authSlice';
 // Each portal is its own card on the first screen
 const PORTALS = [
   {
-    key: 'superAdmin',
+    key: 'SUPER_ADMIN',
     title: 'Super Admin Login',
     description:
       'For platform owners. Sign in to create and manage colleges, plans and global settings.',
     icon: Shield,
-    placeholder: 'superadmin',
+    placeholder: 'SUPER_ADMIN',
     needsCollegeCode: false,
   },
   {

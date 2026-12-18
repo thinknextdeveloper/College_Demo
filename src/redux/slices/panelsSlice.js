@@ -1,4 +1,4 @@
-import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
+import { createAsyncThunk, createSlice, isAnyOf } from '@reduxjs/toolkit';
 import apiClient from '../../services/apiClient';
 import { createBlobUrlFromResponse, extractApiError } from '../thunkHelper';
 
@@ -134,6 +134,21 @@ const initialState = {
   error: null,
 };
 
+const fetchThunks = [
+  fetchStaffDashboard,
+  fetchStaffStudents,
+  fetchStudentDashboard,
+  fetchStudentAssignments,
+];
+
+const actionThunks = [
+  downloadSharedFile,
+  applyStaffLeave,
+  submitStudentAssignment,
+  downloadStudentMarksheetPdf,
+  applyStudentLeave,
+];
+
 const panelsSlice = createSlice({
   name: 'panels',
   initialState,
@@ -143,20 +158,7 @@ const panelsSlice = createSlice({
     },
   },
   extraReducers: (builder) => {
-    const fetchThunks = [
-      fetchStaffDashboard,
-      fetchStaffStudents,
-      fetchStudentDashboard,
-      fetchStudentAssignments,
-    ];
-    const actionThunks = [
-      downloadSharedFile,
-      applyStaffLeave,
-      submitStudentAssignment,
-      downloadStudentMarksheetPdf,
-      applyStudentLeave,
-    ];
-
+    // 1. Data reducers (all addCase calls must come before addMatcher)
     builder
       .addCase(fetchStaffDashboard.fulfilled, (state, action) => {
         state.staffDashboard = action.payload;
@@ -171,35 +173,30 @@ const panelsSlice = createSlice({
         state.studentAssignments = action.payload;
       });
 
-    fetchThunks.forEach((thunk) => {
-      builder
-        .addCase(thunk.pending, (state) => {
-          state.status = 'loading';
-          state.error = null;
-        })
-        .addCase(thunk.fulfilled, (state) => {
-          state.status = 'succeeded';
-        })
-        .addCase(thunk.rejected, (state, action) => {
-          state.status = 'failed';
-          state.error = action.payload;
-        });
-    });
-
-    actionThunks.forEach((thunk) => {
-      builder
-        .addCase(thunk.pending, (state) => {
-          state.actionStatus = 'loading';
-          state.error = null;
-        })
-        .addCase(thunk.fulfilled, (state) => {
-          state.actionStatus = 'succeeded';
-        })
-        .addCase(thunk.rejected, (state, action) => {
-          state.actionStatus = 'failed';
-          state.error = action.payload;
-        });
-    });
+    // 2. Shared loading / error status
+    builder
+      .addMatcher(isAnyOf(...fetchThunks.map((t) => t.pending)), (state) => {
+        state.status = 'loading';
+        state.error = null;
+      })
+      .addMatcher(isAnyOf(...fetchThunks.map((t) => t.fulfilled)), (state) => {
+        state.status = 'succeeded';
+      })
+      .addMatcher(isAnyOf(...fetchThunks.map((t) => t.rejected)), (state, action) => {
+        state.status = 'failed';
+        state.error = action.payload;
+      })
+      .addMatcher(isAnyOf(...actionThunks.map((t) => t.pending)), (state) => {
+        state.actionStatus = 'loading';
+        state.error = null;
+      })
+      .addMatcher(isAnyOf(...actionThunks.map((t) => t.fulfilled)), (state) => {
+        state.actionStatus = 'succeeded';
+      })
+      .addMatcher(isAnyOf(...actionThunks.map((t) => t.rejected)), (state, action) => {
+        state.actionStatus = 'failed';
+        state.error = action.payload;
+      });
   },
 });
 
