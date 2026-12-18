@@ -1,38 +1,42 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { Award, CalendarCheck, CheckCircle2, Clock, Download, FileText, Paperclip, Upload } from 'lucide-react';
-import apiClient from '../../services/apiClient';
 import { DataTable, Modal, StatCard, StatusBadge } from '../../components/common/UIPrimitives';
-
-async function downloadProtectedFile(fileId, fileName = 'attachment') {
-  const res = await apiClient.get(`/files/${fileId}`, { responseType: 'blob' });
-  const url = URL.createObjectURL(res.data);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  a.click();
-  URL.revokeObjectURL(url);
-}
+import { changePassword } from '../../redux/slices/authSlice';
+import {
+  applyStudentLeave,
+  downloadSharedFile,
+  downloadStudentMarksheetPdf,
+  fetchStudentAssignments,
+  fetchStudentDashboard,
+  submitStudentAssignment,
+} from '../../redux/slices/panelsSlice';
 
 export function MyAssignmentsPage() {
-  const [assignments, setAssignments] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const dispatch = useDispatch();
+  const { studentAssignments: assignments, status, actionStatus } = useSelector((state) => state.panels);
+  const loading = status === 'loading';
+  const submitting = actionStatus === 'loading';
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [activeAssignment, setActiveAssignment] = useState(null);
   const [submissionText, setSubmissionText] = useState('');
   const [answerFile, setAnswerFile] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState(null);
 
-  const loadAssignments = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await apiClient.get('/student-panel/assignments');
-      setAssignments(res.data.data || []);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const downloadProtectedFile = async (fileId, fileName = 'attachment') => {
+    const { objectUrl } = await dispatch(downloadSharedFile(fileId)).unwrap();
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(objectUrl);
+  };
+
+  const loadAssignments = useCallback(
+    () => dispatch(fetchStudentAssignments()),
+    [dispatch]
+  );
 
   useEffect(() => {
     loadAssignments();
@@ -48,33 +52,22 @@ export function MyAssignmentsPage() {
   const handleSubmitWork = async (e) => {
     e.preventDefault();
     if (!activeAssignment) return;
-    setSubmitting(true);
     setFeedbackBanner(null);
     try {
-      let attachmentFileId = activeAssignment.SubmissionFileId || null;
-      if (answerFile) {
-        const fd = new FormData();
-        fd.append('file', answerFile);
-        fd.append('entityType', 'assignment_submission');
-        fd.append('entityId', String(activeAssignment.AssignmentId));
-        const upRes = await apiClient.post('/files/upload', fd, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        attachmentFileId = upRes.data.data.FileId;
-      }
-
-      await apiClient.post(`/student-panel/assignments/${activeAssignment.AssignmentId}/submit`, {
-        submissionText,
-        attachmentFileId,
-      });
+      await dispatch(
+        submitStudentAssignment({
+          assignmentId: activeAssignment.AssignmentId,
+          answerFile,
+          existingAttachmentFileId: activeAssignment.SubmissionFileId || null,
+          submissionText,
+        })
+      ).unwrap();
 
       setFeedbackBanner({ type: 'success', text: 'Your assignment submission has been recorded successfully!' });
       await loadAssignments();
       setActiveAssignment(null);
-    } catch (err) {
-      setFeedbackBanner({ type: 'error', text: err.response?.data?.message || 'Submission failed' });
-    } finally {
-      setSubmitting(false);
+    } catch (errMsg) {
+      setFeedbackBanner({ type: 'error', text: errMsg || 'Submission failed' });
     }
   };
 
@@ -345,14 +338,16 @@ export function MyAssignmentsPage() {
 }
 
 export function StudentDashboardPage() {
-  const [data, setData] = useState(null);
+  const dispatch = useDispatch();
+  const data = useSelector((state) => state.panels.studentDashboard);
 
-  const load = () => apiClient.get('/student-panel/dashboard').then((r) => setData(r.data.data));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    dispatch(fetchStudentDashboard());
+  }, [dispatch]);
 
   const downloadMarksheet = async () => {
-    const res = await apiClient.get('/student-panel/marksheet/pdf', { responseType: 'blob' });
-    window.open(URL.createObjectURL(res.data), '_blank');
+    const { objectUrl } = await dispatch(downloadStudentMarksheetPdf()).unwrap();
+    window.open(objectUrl, '_blank');
   };
 
   const p = data?.profile || {};
@@ -413,23 +408,24 @@ export function StudentDashboardPage() {
 }
 
 export function StudentSectionPage({ section }) {
-  const [data, setData] = useState(null);
+  const dispatch = useDispatch();
+  const data = useSelector((state) => state.panels.studentDashboard);
   const [leaveForm, setLeaveForm] = useState({ fromDate: '', toDate: '', reason: '' });
   const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '' });
 
-  const load = () => apiClient.get('/student-panel/dashboard').then((r) => setData(r.data.data));
-  useEffect(() => { load(); }, []);
+  const load = () => dispatch(fetchStudentDashboard());
+  useEffect(() => { load(); }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyLeave = async (e) => {
     e.preventDefault();
-    await apiClient.post('/student-panel/leaves', leaveForm);
+    await dispatch(applyStudentLeave(leaveForm)).unwrap();
     setLeaveForm({ fromDate: '', toDate: '', reason: '' });
     load();
   };
 
   const changePwd = async (e) => {
     e.preventDefault();
-    await apiClient.post('/auth/change-password', pwdForm);
+    await dispatch(changePassword(pwdForm)).unwrap();
     setPwdForm({ currentPassword: '', newPassword: '' });
     alert('Password changed successfully!');
   };

@@ -1,52 +1,70 @@
 import React, { useEffect, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { Plus } from 'lucide-react';
-import apiClient from '../../services/apiClient';
 import { DataTable, DynamicFieldsSection, Modal, StatusBadge } from '../../components/common/UIPrimitives';
 import { PermissionGate } from '../../components/guards/RouteGuards';
+import { fetchAcademicUrls } from '../../redux/slices/academicSlice';
+import {
+  addEnquiryFollowup,
+  createAdmission,
+  createEnquiry,
+  createRegistration,
+  decideAdmission,
+  decideRegistration,
+  downloadAdmissionPdf,
+  fetchAdmissions,
+  fetchEnquiries,
+  fetchEnquiryCustomFields,
+  fetchEnquiryFollowups,
+  fetchRegistrations,
+  verifyAdmissionDocs,
+} from '../../redux/slices/admissionSlice';
+
+const EMPTY_LIST = [];
 
 export function EnquiriesPage() {
-  const [rows, setRows] = useState([]);
-  const [courses, setCourses] = useState([]);
-  const [sessions, setSessions] = useState([]);
-  const [customFields, setCustomFields] = useState([]);
+  const dispatch = useDispatch();
+  const { enquiries: rows, followups, enquiryCustomFields: customFields } = useSelector((state) => state.admissions);
+  const byUrl = useSelector((state) => state.academics.byUrl);
+  const courses = byUrl['/college/academic/courses'] || EMPTY_LIST;
+  const sessions = byUrl['/college/academic/sessions'] || EMPTY_LIST;
   const [open, setOpen] = useState(false);
   const [followupModal, setFollowupModal] = useState(null);
-  const [followups, setFollowups] = useState([]);
   const [followupForm, setFollowupForm] = useState({ outcomeStatus: 'FOLLOW_UP', nextFollowupDate: '', notes: '' });
   const [warning, setWarning] = useState('');
   const [form, setForm] = useState({ studentName: '', fatherOrGuardianName: '', mobileNumber: '', email: '', courseId: '', sessionId: '', enquirySource: 'Walk-in', followUpDate: '', customFields: {} });
 
-  const load = () => apiClient.get('/college/enquiries').then((r) => setRows(r.data.data || []));
+  const load = () => dispatch(fetchEnquiries());
   useEffect(() => {
     load();
-    apiClient.get('/college/academic/courses').then((r) => setCourses(r.data.data || [])).catch(() => { });
-    apiClient.get('/college/academic/sessions').then((r) => setSessions(r.data.data || [])).catch(() => { });
-    apiClient.get('/college/settings/custom-fields', { params: { moduleCode: 'ENQUIRY' } }).then((r) => setCustomFields(r.data.data || [])).catch(() => { });
-  }, []);
+    dispatch(fetchAcademicUrls(['/college/academic/courses', '/college/academic/sessions']));
+    dispatch(fetchEnquiryCustomFields());
+  }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (e) => {
     e.preventDefault();
-    const res = await apiClient.post('/college/enquiries', {
-      ...form,
-      courseId: form.courseId ? Number(form.courseId) : null,
-      sessionId: form.sessionId ? Number(form.sessionId) : null,
-    });
-    if (res.data.data?.duplicateWarning) {
-      setWarning(`Duplicate detected: ${res.data.data.duplicateWarning.EnquiryNo}`);
+    const data = await dispatch(
+      createEnquiry({
+        ...form,
+        courseId: form.courseId ? Number(form.courseId) : null,
+        sessionId: form.sessionId ? Number(form.sessionId) : null,
+      })
+    ).unwrap();
+    if (data?.duplicateWarning) {
+      setWarning(`Duplicate detected: ${data.duplicateWarning.EnquiryNo}`);
     } else setWarning('');
     setOpen(false);
     load();
   };
 
   const openFollowups = async (enq) => {
-    const res = await apiClient.get(`/college/enquiries/${enq.EnquiryId}`);
-    setFollowups(res.data.data?.followups || []);
+    await dispatch(fetchEnquiryFollowups(enq.EnquiryId)).unwrap();
     setFollowupModal(enq);
   };
 
   const addFollowup = async (e) => {
     e.preventDefault();
-    await apiClient.post(`/college/enquiries/${followupModal.EnquiryId}/followups`, followupForm);
+    await dispatch(addEnquiryFollowup({ enquiryId: followupModal.EnquiryId, payload: followupForm })).unwrap();
     setFollowupForm({ outcomeStatus: 'FOLLOW_UP', nextFollowupDate: '', notes: '' });
     openFollowups(followupModal);
     load();
@@ -54,7 +72,7 @@ export function EnquiriesPage() {
 
   const convertToReg = async (enq) => {
     if (!enq.CourseId || !enq.SessionId) return alert('Assign Course & Session before converting');
-    await apiClient.post('/college/registrations', { enquiryId: enq.EnquiryId, courseId: enq.CourseId, sessionId: enq.SessionId });
+    await dispatch(createRegistration({ enquiryId: enq.EnquiryId, courseId: enq.CourseId, sessionId: enq.SessionId })).unwrap();
     load();
     alert('Converted to Registration!');
   };
@@ -146,33 +164,34 @@ export function EnquiriesPage() {
 }
 
 export function RegistrationsPage() {
-  const [rows, setRows] = useState([]);
-  const [courses, setCourses] = useState([]);
-  const [sessions, setSessions] = useState([]);
+  const dispatch = useDispatch();
+  const rows = useSelector((state) => state.admissions.registrations);
+  const byUrl = useSelector((state) => state.academics.byUrl);
+  const courses = byUrl['/college/academic/courses'] || EMPTY_LIST;
+  const sessions = byUrl['/college/academic/sessions'] || EMPTY_LIST;
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ studentName: '', mobileNumber: '', email: '', courseId: '', sessionId: '', previousQualification: '', percentageOrCgpa: '' });
 
-  const load = () => apiClient.get('/college/registrations').then((r) => setRows(r.data.data || []));
+  const load = () => dispatch(fetchRegistrations());
   useEffect(() => {
     load();
-    apiClient.get('/college/academic/courses').then((r) => setCourses(r.data.data || [])).catch(() => { });
-    apiClient.get('/college/academic/sessions').then((r) => setSessions(r.data.data || [])).catch(() => { });
-  }, []);
+    dispatch(fetchAcademicUrls(['/college/academic/courses', '/college/academic/sessions']));
+  }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (e) => {
     e.preventDefault();
-    await apiClient.post('/college/registrations', { ...form, courseId: Number(form.courseId), sessionId: Number(form.sessionId) });
+    await dispatch(createRegistration({ ...form, courseId: Number(form.courseId), sessionId: Number(form.sessionId) })).unwrap();
     setOpen(false);
     load();
   };
 
   const decide = async (id, approvalStatus) => {
-    await apiClient.patch(`/college/registrations/${id}/decision`, { approvalStatus });
+    await dispatch(decideRegistration({ registrationId: id, approvalStatus })).unwrap();
     load();
   };
 
   const convertToAdmission = async (reg) => {
-    await apiClient.post('/college/admissions', { registrationId: reg.RegistrationId, courseId: reg.CourseId, sessionId: reg.SessionId });
+    await dispatch(createAdmission({ registrationId: reg.RegistrationId, courseId: reg.CourseId, sessionId: reg.SessionId })).unwrap();
     alert('Converted to Admission!');
   };
 
@@ -234,19 +253,21 @@ export function RegistrationsPage() {
 }
 
 export function AdmissionsPage() {
-  const [rows, setRows] = useState([]);
-  const [courses, setCourses] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [sessions, setSessions] = useState([]);
-  const [batches, setBatches] = useState([]);
-  const [classes, setClasses] = useState([]);
-  const [semesters, setSemesters] = useState([]);
-  const [sections, setSections] = useState([]);
-  const [specializations, setSpecializations] = useState([]);
-  const [admissionTypes, setAdmissionTypes] = useState([]);
-  const [studentCategories, setStudentCategories] = useState([]);
-  const [houses, setHouses] = useState([]);
-  const [shifts, setShifts] = useState([]);
+  const dispatch = useDispatch();
+  const rows = useSelector((state) => state.admissions.admissions);
+  const byUrl = useSelector((state) => state.academics.byUrl);
+  const courses = byUrl['/college/academic/courses'] || EMPTY_LIST;
+  const departments = byUrl['/college/academic/departments'] || EMPTY_LIST;
+  const sessions = byUrl['/college/academic/sessions'] || EMPTY_LIST;
+  const batches = byUrl['/college/academic/masters/batches?limit=200'] || EMPTY_LIST;
+  const classes = byUrl['/college/academic/classes'] || EMPTY_LIST;
+  const semesters = byUrl['/college/academic/semesters'] || EMPTY_LIST;
+  const sections = byUrl['/college/academic/sections'] || EMPTY_LIST;
+  const specializations = byUrl['/college/academic/masters/specializations?limit=200'] || EMPTY_LIST;
+  const admissionTypes = byUrl['/college/academic/masters/admission-types?limit=200'] || EMPTY_LIST;
+  const studentCategories = byUrl['/college/academic/masters/student-categories?limit=200'] || EMPTY_LIST;
+  const houses = byUrl['/college/academic/masters/student-houses?limit=200'] || EMPTY_LIST;
+  const shifts = byUrl['/college/academic/masters/shifts?limit=200'] || EMPTY_LIST;
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     studentName: '', mobileNumber: '', email: '', courseId: '', departmentId: '', sessionId: '', batchId: '',
@@ -254,41 +275,46 @@ export function AdmissionsPage() {
     houseId: '', shiftId: '',
   });
   const [credsBanner, setCredsBanner] = useState(null);
-  const load = () => apiClient.get('/college/admissions').then((r) => setRows(r.data.data || []));
+  const load = () => dispatch(fetchAdmissions());
   useEffect(() => {
     load();
-    const safe = (u, set) => apiClient.get(u).then((r) => set(r.data.data || [])).catch(() => { });
-    safe('/college/academic/courses', setCourses);
-    safe('/college/academic/departments', setDepartments);
-    safe('/college/academic/sessions', setSessions);
-    safe('/college/academic/masters/batches?limit=200', setBatches);
-    safe('/college/academic/classes', setClasses);
-    safe('/college/academic/semesters', setSemesters);
-    safe('/college/academic/sections', setSections);
-    safe('/college/academic/masters/specializations?limit=200', setSpecializations);
-    safe('/college/academic/masters/admission-types?limit=200', setAdmissionTypes);
-    safe('/college/academic/masters/student-categories?limit=200', setStudentCategories);
-    safe('/college/academic/masters/student-houses?limit=200', setHouses);
-    safe('/college/academic/masters/shifts?limit=200', setShifts);
-  }, []);
+    dispatch(
+      fetchAcademicUrls([
+        '/college/academic/courses',
+        '/college/academic/departments',
+        '/college/academic/sessions',
+        '/college/academic/masters/batches?limit=200',
+        '/college/academic/classes',
+        '/college/academic/semesters',
+        '/college/academic/sections',
+        '/college/academic/masters/specializations?limit=200',
+        '/college/academic/masters/admission-types?limit=200',
+        '/college/academic/masters/student-categories?limit=200',
+        '/college/academic/masters/student-houses?limit=200',
+        '/college/academic/masters/shifts?limit=200',
+      ])
+    );
+  }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const createAdmission = async (e) => {
+  const createAdmissionHandler = async (e) => {
     e.preventDefault();
-    await apiClient.post('/college/admissions', {
-      ...form,
-      courseId: Number(form.courseId),
-      departmentId: form.departmentId ? Number(form.departmentId) : null,
-      sessionId: Number(form.sessionId),
-      batchId: form.batchId ? Number(form.batchId) : null,
-      classId: form.classId ? Number(form.classId) : null,
-      semesterId: form.semesterId ? Number(form.semesterId) : null,
-      sectionId: form.sectionId ? Number(form.sectionId) : null,
-      specializationId: form.specializationId ? Number(form.specializationId) : null,
-      admissionTypeId: form.admissionTypeId ? Number(form.admissionTypeId) : null,
-      studentCategoryId: form.studentCategoryId ? Number(form.studentCategoryId) : null,
-      houseId: form.houseId ? Number(form.houseId) : null,
-      shiftId: form.shiftId ? Number(form.shiftId) : null,
-    });
+    await dispatch(
+      createAdmission({
+        ...form,
+        courseId: Number(form.courseId),
+        departmentId: form.departmentId ? Number(form.departmentId) : null,
+        sessionId: Number(form.sessionId),
+        batchId: form.batchId ? Number(form.batchId) : null,
+        classId: form.classId ? Number(form.classId) : null,
+        semesterId: form.semesterId ? Number(form.semesterId) : null,
+        sectionId: form.sectionId ? Number(form.sectionId) : null,
+        specializationId: form.specializationId ? Number(form.specializationId) : null,
+        admissionTypeId: form.admissionTypeId ? Number(form.admissionTypeId) : null,
+        studentCategoryId: form.studentCategoryId ? Number(form.studentCategoryId) : null,
+        houseId: form.houseId ? Number(form.houseId) : null,
+        shiftId: form.shiftId ? Number(form.shiftId) : null,
+      })
+    ).unwrap();
     setOpen(false);
     setForm({
       studentName: '', mobileNumber: '', email: '', courseId: '', departmentId: '', sessionId: '', batchId: '',
@@ -299,20 +325,19 @@ export function AdmissionsPage() {
   };
 
   const verifyDocs = async (adm) => {
-    await apiClient.patch(`/college/admissions/${adm.AdmissionId}/verify`, { status: 'VERIFIED' });
+    await dispatch(verifyAdmissionDocs({ admissionId: adm.AdmissionId, status: 'VERIFIED' })).unwrap();
     load();
   };
 
   const approve = async (adm) => {
-    const res = await apiClient.patch(`/college/admissions/${adm.AdmissionId}/decision`, { approvalStatus: 'APPROVED' });
-    setCredsBanner(res.data.data?.generatedCredentials || null);
+    const data = await dispatch(decideAdmission({ admissionId: adm.AdmissionId, approvalStatus: 'APPROVED' })).unwrap();
+    setCredsBanner(data?.generatedCredentials || null);
     load();
   };
 
   const downloadPdf = async (id, type) => {
-    const res = await apiClient.get(`/college/admissions/${id}/${type}`, { responseType: 'blob' });
-    const url = URL.createObjectURL(res.data);
-    window.open(url, '_blank');
+    const { objectUrl } = await dispatch(downloadAdmissionPdf({ admissionId: id, type })).unwrap();
+    window.open(objectUrl, '_blank');
   };
 
   return (
@@ -360,7 +385,7 @@ export function AdmissionsPage() {
         ]}
       />
       <Modal open={open} title="New Direct Admission" onClose={() => setOpen(false)}>
-        <form onSubmit={createAdmission} className="grid gap-3 sm:grid-cols-2">
+        <form onSubmit={createAdmissionHandler} className="grid gap-3 sm:grid-cols-2">
           <input className="input-field" placeholder="Student Name *" required value={form.studentName} onChange={(e) => setForm({ ...form, studentName: e.target.value })} />
           <input className="input-field" placeholder="Mobile *" required value={form.mobileNumber} onChange={(e) => setForm({ ...form, mobileNumber: e.target.value })} />
           <input className="input-field" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />

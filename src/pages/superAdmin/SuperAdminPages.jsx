@@ -1,14 +1,28 @@
 import React, { useEffect, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { Building2, CheckCircle2, DatabaseBackup, GraduationCap, Plus, ShieldCheck, Users } from 'lucide-react';
-import apiClient from '../../services/apiClient';
 import { DataTable, Modal, StatCard, StatusBadge } from '../../components/common/UIPrimitives';
+import {
+  createCollege,
+  fetchCollegeModules,
+  fetchColleges,
+  fetchGlobalUsers,
+  fetchSuperAdminDashboard,
+  fetchSuperAdminOps,
+  resetGlobalUserPassword,
+  saveCollegeModules,
+  setCollegeModulesLocal,
+  toggleCollegeStatus,
+  triggerPlatformBackup,
+} from '../../redux/slices/superAdminSlice';
 
 export function SuperAdminDashboardPage() {
-  const [data, setData] = useState(null);
+  const dispatch = useDispatch();
+  const data = useSelector((state) => state.superAdmin.dashboard);
 
   useEffect(() => {
-    apiClient.get('/super-admin/dashboard').then((res) => setData(res.data.data));
-  }, []);
+    dispatch(fetchSuperAdminDashboard());
+  }, [dispatch]);
 
   const o = data?.overview || {};
   return (
@@ -45,23 +59,23 @@ export function SuperAdminDashboardPage() {
 }
 
 export function CollegesPage() {
-  const [rows, setRows] = useState([]);
+  const dispatch = useDispatch();
+  const { colleges: rows, collegeModules } = useSelector((state) => state.superAdmin);
   const [openCreate, setOpenCreate] = useState(false);
   const [openModules, setOpenModules] = useState(null);
-  const [collegeModules, setCollegeModules] = useState([]);
   const [createdBanner, setCreatedBanner] = useState(null);
   const [form, setForm] = useState({
     collegeCode: '', name: '', email: '', phone: '', city: '', state: '',
     adminUsername: '', adminFullName: '', adminEmail: '', adminPassword: '',
   });
 
-  const load = () => apiClient.get('/super-admin/colleges').then((res) => setRows(res.data.data || []));
-  useEffect(() => { load(); }, []);
+  const load = () => dispatch(fetchColleges());
+  useEffect(() => { load(); }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    const res = await apiClient.post('/super-admin/colleges', form);
-    setCreatedBanner(res.data.data?.adminAccount || null);
+    const data = await dispatch(createCollege(form)).unwrap();
+    setCreatedBanner(data?.adminAccount || null);
     setOpenCreate(false);
     setForm({ collegeCode: '', name: '', email: '', phone: '', city: '', state: '', adminUsername: '', adminFullName: '', adminEmail: '', adminPassword: '' });
     load();
@@ -69,20 +83,22 @@ export function CollegesPage() {
 
   const toggleStatus = async (college) => {
     const nextStatus = college.Status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-    await apiClient.patch(`/super-admin/colleges/${college.CollegeId}/status`, { status: nextStatus });
+    await dispatch(toggleCollegeStatus({ collegeId: college.CollegeId, status: nextStatus })).unwrap();
     load();
   };
 
   const openModuleModal = async (college) => {
-    const res = await apiClient.get(`/super-admin/colleges/${college.CollegeId}/modules`);
-    setCollegeModules(res.data.data || []);
+    await dispatch(fetchCollegeModules(college.CollegeId)).unwrap();
     setOpenModules(college);
   };
 
   const saveModules = async () => {
-    await apiClient.put(`/super-admin/colleges/${openModules.CollegeId}/modules`, {
-      modules: collegeModules.map((m) => ({ moduleCode: m.ModuleCode, isEnabled: Boolean(m.IsEnabled) })),
-    });
+    await dispatch(
+      saveCollegeModules({
+        collegeId: openModules.CollegeId,
+        modules: collegeModules.map((m) => ({ moduleCode: m.ModuleCode, isEnabled: Boolean(m.IsEnabled) })),
+      })
+    ).unwrap();
     setOpenModules(null);
   };
 
@@ -163,7 +179,7 @@ export function CollegesPage() {
                 onChange={(e) => {
                   const next = [...collegeModules];
                   next[i] = { ...m, IsEnabled: e.target.checked };
-                  setCollegeModules(next);
+                  dispatch(setCollegeModulesLocal(next));
                 }}
               />
             </label>
@@ -179,14 +195,15 @@ export function CollegesPage() {
 }
 
 export function GlobalUsersPage() {
-  const [rows, setRows] = useState([]);
+  const dispatch = useDispatch();
+  const rows = useSelector((state) => state.superAdmin.globalUsers);
   const [tempInfo, setTempInfo] = useState('');
-  const load = () => apiClient.get('/super-admin/users').then((res) => setRows(res.data.data || []));
-  useEffect(() => { load(); }, []);
+  const load = () => dispatch(fetchGlobalUsers());
+  useEffect(() => { load(); }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const resetPwd = async (userId) => {
-    const res = await apiClient.post(`/super-admin/users/${userId}/reset-password`, {});
-    setTempInfo(`Temporary password generated: ${res.data.data?.temporaryPassword}`);
+    const data = await dispatch(resetGlobalUserPassword(userId)).unwrap();
+    setTempInfo(`Temporary password generated: ${data?.temporaryPassword}`);
   };
 
   return (
@@ -216,15 +233,13 @@ export function GlobalUsersPage() {
 }
 
 export function SuperAdminOpsPage({ mode }) {
-  const [rows, setRows] = useState([]);
-  const load = () => {
-    const url = mode === 'loginHistory' ? '/super-admin/login-history' : mode === 'backups' ? '/super-admin/backups' : '/super-admin/activity-logs';
-    apiClient.get(url).then((res) => setRows(res.data.data || []));
-  };
-  useEffect(() => { load(); }, [mode]);
+  const dispatch = useDispatch();
+  const rows = useSelector((state) => state.superAdmin.opsRows);
+  const load = () => dispatch(fetchSuperAdminOps(mode));
+  useEffect(() => { load(); }, [mode, dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const triggerBackup = async () => {
-    await apiClient.post('/super-admin/backups', {});
+    await dispatch(triggerPlatformBackup()).unwrap();
     load();
   };
 

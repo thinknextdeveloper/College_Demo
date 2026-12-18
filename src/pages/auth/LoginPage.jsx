@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { Building2, Shield, GraduationCap, ArrowLeft } from 'lucide-react';
-import { useAuth } from '../../hooks/usePermission';
 import { getHomePathForUser } from '../../context/AuthContext';
+import { clearAuthError, loginUser } from '../../redux/slices/authSlice';
 
 // Each portal is its own card on the first screen
 const PORTALS = [
@@ -36,15 +37,15 @@ const PORTALS = [
 ];
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const dispatch = useDispatch();
+  const { loginStatus, error } = useSelector((state) => state.auth);
   const navigate = useNavigate();
 
   const [portalKey, setPortalKey] = useState(null); // null | 'superAdmin' | 'admin' | 'student'
   const [collegeCode, setCollegeCode] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const submitting = loginStatus === 'loading';
 
   const portal = PORTALS.find((p) => p.key === portalKey);
 
@@ -53,26 +54,25 @@ export default function LoginPage() {
     setCollegeCode('');
     setUsername('');
     setPassword('');
-    setError('');
+    dispatch(clearAuthError());
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
-    setSubmitting(true);
+    dispatch(clearAuthError());
     try {
-      const user = await login({
-        collegeCode: portal.needsCollegeCode ? collegeCode.trim() : null,
-        username: username.trim(),
-        password,
-        // Optional hint for the backend: 'superAdmin' | 'admin' | 'student'
-        loginType: portal.key,
-      });
+      const user = await dispatch(
+        loginUser({
+          collegeCode: portal.needsCollegeCode ? collegeCode.trim() : null,
+          username: username.trim(),
+          password,
+          // Optional hint for the backend: 'superAdmin' | 'admin' | 'student'
+          loginType: portal.key,
+        })
+      ).unwrap();
       navigate(getHomePathForUser(user), { replace: true });
-    } catch (err) {
-      setError(err.response?.data?.message || 'Login failed. Please check your credentials.');
-    } finally {
-      setSubmitting(false);
+    } catch {
+      // Error state is stored and displayed via Redux state.auth.error
     }
   };
 

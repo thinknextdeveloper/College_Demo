@@ -1,23 +1,24 @@
 import React, { useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import * as Icons from 'lucide-react';
 import { Bell, KeyRound, LogOut, Menu, Search, X } from 'lucide-react';
 import { useAuth, usePermission } from '../hooks/usePermission';
-import apiClient from '../services/apiClient';
+import { changePassword, clearSearchResults, fetchNotifications, searchGlobal } from '../redux/slices/authSlice';
 
 export default function BasePanelShell({ panelTitle, accentClass = 'bg-slate-900', navItems = [], enableGlobalSearch = false }) {
+  const dispatch = useDispatch();
   const { user, logout, refreshUser } = useAuth();
   const { can, isModuleEnabled } = usePermission();
+  const { searchResults, notifications, passwordStatus } = useSelector((state) => state.auth);
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState(null);
-  const [notifications, setNotifications] = useState([]);
   const [showNotifs, setShowNotifs] = useState(false);
   const [pwdModalOpen, setPwdModalOpen] = useState(false);
   const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [pwdMsg, setPwdMsg] = useState(null);
-  const [pwdSaving, setPwdSaving] = useState(false);
+  const pwdSaving = passwordStatus === 'loading';
 
   const visibleNav = navItems.filter((item) => {
     if (item.moduleCode && !isModuleEnabled(item.moduleCode)) return false;
@@ -32,15 +33,13 @@ export default function BasePanelShell({ panelTitle, accentClass = 'bg-slate-900
 
   const handleSearch = async (e) => {
     e.preventDefault();
-    if (!searchQuery.trim()) return setSearchResults(null);
-    const res = await apiClient.get('/shared/search', { params: { q: searchQuery } });
-    setSearchResults(res.data.data);
+    if (!searchQuery.trim()) return dispatch(clearSearchResults());
+    dispatch(searchGlobal(searchQuery));
   };
 
   const toggleNotifications = async () => {
     if (!showNotifs) {
-      const res = await apiClient.get('/shared/notifications');
-      setNotifications(res.data.data || []);
+      dispatch(fetchNotifications());
     }
     setShowNotifs((v) => !v);
   };
@@ -56,19 +55,18 @@ export default function BasePanelShell({ panelTitle, accentClass = 'bg-slate-900
       setPwdMsg('New password and confirm password do not match.');
       return;
     }
-    setPwdSaving(true);
     try {
-      await apiClient.post('/auth/change-password', {
-        currentPassword: pwdForm.currentPassword,
-        newPassword: pwdForm.newPassword,
-      });
+      await dispatch(
+        changePassword({
+          currentPassword: pwdForm.currentPassword,
+          newPassword: pwdForm.newPassword,
+        })
+      ).unwrap();
       setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
       setPwdModalOpen(false);
       await refreshUser();
-    } catch (err) {
-      setPwdMsg(err.response?.data?.message || 'Failed to update password.');
-    } finally {
-      setPwdSaving(false);
+    } catch (errMsg) {
+      setPwdMsg(errMsg || 'Failed to update password.');
     }
   };
 
@@ -179,7 +177,7 @@ export default function BasePanelShell({ panelTitle, accentClass = 'bg-slate-900
           <div className="border-b border-slate-200 bg-amber-50/70 px-6 py-3 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-700">Search Results for "{searchQuery}"</span>
-              <button onClick={() => setSearchResults(null)} className="text-brand-700 hover:underline">Clear</button>
+              <button onClick={() => dispatch(clearSearchResults())} className="text-brand-700 hover:underline">Clear</button>
             </div>
             <div className="mt-2 grid gap-3 sm:grid-cols-3">
               {searchResults.students && (

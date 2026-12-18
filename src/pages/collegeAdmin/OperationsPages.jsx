@@ -1,35 +1,69 @@
 import React, { useEffect, useState } from 'react';
-import apiClient from '../../services/apiClient';
+import { useDispatch, useSelector } from 'react-redux';
 import { DataTable, Modal, StatusBadge } from '../../components/common/UIPrimitives';
+import { fetchAcademicUrls } from '../../redux/slices/academicSlice';
+import { fetchStudents } from '../../redux/slices/peopleSlice';
+import { downloadSharedFile } from '../../redux/slices/panelsSlice';
+import {
+  addCustomField,
+  createAssignmentWithOptionalFile,
+  createExamination,
+  createRbacRole,
+  decideLeave,
+  downloadReport,
+  fetchAssignments,
+  fetchAssignmentSubmissions,
+  fetchAttendanceSummary,
+  fetchCollegeSettingsData,
+  fetchCommunicationData,
+  fetchExaminations,
+  fetchRbacData,
+  fetchReport,
+  fetchRolePermissions,
+  gradeAssignmentSubmission,
+  openExamMarksData,
+  publishExamination,
+  publishNotice,
+  saveBulkAttendance,
+  saveEmailBranding,
+  saveExamMarks,
+  saveRolePermissions,
+  triggerCollegeBackup,
+  triggerLowAttendanceAlerts,
+} from '../../redux/slices/operationsSlice';
+
+const EMPTY_LIST = [];
 
 export function AttendancePage() {
-  const [summary, setSummary] = useState([]);
-  const [students, setStudents] = useState([]);
+  const dispatch = useDispatch();
+  const summary = useSelector((state) => state.operations.attendanceSummary);
+  const students = useSelector((state) => state.people.students);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [statuses, setStatuses] = useState({});
 
   const load = () => {
-    apiClient.get('/college/attendance/summary').then((r) => setSummary(r.data.data || []));
-    apiClient.get('/college/students').then((r) => {
-      const list = r.data.data || [];
-      setStudents(list);
-      const init = {};
-      list.forEach((s) => { init[s.StudentId] = 'PRESENT'; });
-      setStatuses(init);
-    });
+    dispatch(fetchAttendanceSummary());
+    dispatch(fetchStudents())
+      .unwrap()
+      .then((list) => {
+        const init = {};
+        (list || []).forEach((s) => { init[s.StudentId] = 'PRESENT'; });
+        setStatuses(init);
+      })
+      .catch(() => {});
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveBulk = async () => {
     const records = students.map((s) => ({ studentId: s.StudentId, status: statuses[s.StudentId] || 'PRESENT' }));
-    await apiClient.post('/college/attendance/students', { attendanceDate: date, records });
+    await dispatch(saveBulkAttendance({ attendanceDate: date, records })).unwrap();
     load();
     alert('Bulk attendance saved!');
   };
 
   const triggerAlerts = async () => {
-    const res = await apiClient.post('/college/attendance/low-alerts', { threshold: 75 });
-    alert(res.data.message);
+    const res = await dispatch(triggerLowAttendanceAlerts(75)).unwrap();
+    alert(res.message);
   };
 
   return (
@@ -84,14 +118,15 @@ export function AttendancePage() {
 }
 
 export function AssignmentsPage() {
-  const [rows, setRows] = useState([]);
-  const [sessions, setSessions] = useState([]);
-  const [classes, setClasses] = useState([]);
-  const [semesters, setSemesters] = useState([]);
-  const [sections, setSections] = useState([]);
-  const [subjects, setSubjects] = useState([]);
+  const dispatch = useDispatch();
+  const { assignments: rows, submissions } = useSelector((state) => state.operations);
+  const byUrl = useSelector((state) => state.academics.byUrl);
+  const sessions = byUrl['/college/academic/sessions'] || EMPTY_LIST;
+  const classes = byUrl['/college/academic/classes'] || EMPTY_LIST;
+  const semesters = byUrl['/college/academic/semesters'] || EMPTY_LIST;
+  const sections = byUrl['/college/academic/sections'] || EMPTY_LIST;
+  const subjects = byUrl['/college/academic/subjects'] || EMPTY_LIST;
   const [subsModal, setSubsModal] = useState(null);
-  const [submissions, setSubmissions] = useState([]);
   const [gradeInputs, setGradeInputs] = useState({});
   const [attachFile, setAttachFile] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
@@ -107,54 +142,52 @@ export function AssignmentsPage() {
     maxMarks: 20,
   });
 
-  const load = () => apiClient.get('/college/assignments').then((r) => setRows(r.data.data || []));
+  const load = () => dispatch(fetchAssignments());
   useEffect(() => {
     load();
-    apiClient.get('/college/academic/sessions').then((r) => setSessions(r.data.data || []));
-    apiClient.get('/college/academic/classes').then((r) => setClasses(r.data.data || []));
-    apiClient.get('/college/academic/semesters').then((r) => setSemesters(r.data.data || []));
-    apiClient.get('/college/academic/sections').then((r) => setSections(r.data.data || []));
-    apiClient.get('/college/academic/subjects').then((r) => setSubjects(r.data.data || []));
-  }, []);
+    dispatch(
+      fetchAcademicUrls([
+        '/college/academic/sessions',
+        '/college/academic/classes',
+        '/college/academic/semesters',
+        '/college/academic/sections',
+        '/college/academic/subjects',
+      ])
+    );
+  }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = async (e) => {
     e.preventDefault();
     setErrorMsg(null);
     try {
-      let attachmentFileId = null;
-      if (attachFile) {
-        const fd = new FormData();
-        fd.append('file', attachFile);
-        fd.append('entityType', 'assignment');
-        const up = await apiClient.post('/files/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-        attachmentFileId = up.data.data.FileId;
-      }
-      await apiClient.post('/college/assignments', {
-        title: form.title,
-        description: form.description || null,
-        sessionId: Number(form.sessionId),
-        classId: Number(form.classId),
-        semesterId: form.semesterId ? Number(form.semesterId) : null,
-        sectionId: form.sectionId ? Number(form.sectionId) : null,
-        subjectId: Number(form.subjectId),
-        dueDate: form.dueDate,
-        maxMarks: Number(form.maxMarks),
-        attachmentFileId,
-      });
+      await dispatch(
+        createAssignmentWithOptionalFile({
+          attachFile,
+          payload: {
+            title: form.title,
+            description: form.description || null,
+            sessionId: Number(form.sessionId),
+            classId: Number(form.classId),
+            semesterId: form.semesterId ? Number(form.semesterId) : null,
+            sectionId: form.sectionId ? Number(form.sectionId) : null,
+            subjectId: Number(form.subjectId),
+            dueDate: form.dueDate,
+            maxMarks: Number(form.maxMarks),
+          },
+        })
+      ).unwrap();
       setForm({ title: '', description: '', sessionId: '', classId: '', semesterId: '', sectionId: '', subjectId: '', dueDate: '', maxMarks: 20 });
       setAttachFile(null);
       load();
-    } catch (err) {
-      setErrorMsg(err.response?.data?.message || 'Failed to create assignment');
+    } catch (errMsg) {
+      setErrorMsg(errMsg || 'Failed to create assignment');
     }
   };
 
   const openSubmissions = async (assignment) => {
     setErrorMsg(null);
     try {
-      const res = await apiClient.get(`/college/assignments/${assignment.AssignmentId}/submissions`);
-      const list = res.data.data || [];
-      setSubmissions(list);
+      const list = await dispatch(fetchAssignmentSubmissions(assignment.AssignmentId)).unwrap();
       const init = {};
       list.forEach((s) => {
         init[s.SubmissionId] = {
@@ -165,28 +198,32 @@ export function AssignmentsPage() {
       });
       setGradeInputs(init);
       setSubsModal(assignment);
-    } catch (err) {
-      setErrorMsg(err.response?.data?.message || 'Not authorized to view submissions for this assignment');
+    } catch (errMsg) {
+      setErrorMsg(errMsg || 'Not authorized to view submissions for this assignment');
     }
   };
 
   const downloadSubmissionFile = async (fileId, fileName) => {
-    const res = await apiClient.get(`/files/${fileId}`, { responseType: 'blob' });
-    const url = URL.createObjectURL(res.data);
+    const { objectUrl } = await dispatch(downloadSharedFile(fileId)).unwrap();
     const a = document.createElement('a');
-    a.href = url;
+    a.href = objectUrl;
     a.download = fileName || 'submission-file';
     a.click();
-    URL.revokeObjectURL(url);
+    URL.revokeObjectURL(objectUrl);
   };
 
   const gradeSubmission = async (subId) => {
     const g = gradeInputs[subId] || {};
-    await apiClient.patch(`/college/assignments/submissions/${subId}/grade`, {
-      marksObtained: Number(g.marksObtained),
-      grade: g.grade || null,
-      teacherFeedback: g.teacherFeedback || null,
-    });
+    await dispatch(
+      gradeAssignmentSubmission({
+        submissionId: subId,
+        payload: {
+          marksObtained: Number(g.marksObtained),
+          grade: g.grade || null,
+          teacherFeedback: g.teacherFeedback || null,
+        },
+      })
+    ).unwrap();
     openSubmissions(subsModal);
   };
 
@@ -301,58 +338,64 @@ export function AssignmentsPage() {
 }
 
 export function ExaminationsPage() {
-  const [exams, setExams] = useState([]);
-  const [sessions, setSessions] = useState([]);
-  const [batches, setBatches] = useState([]);
-  const [classes, setClasses] = useState([]);
-  const [semesters, setSemesters] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-  const [examTypes, setExamTypes] = useState([]);
-  const [gradings, setGradings] = useState([]);
-  const [passingRules, setPassingRules] = useState([]);
+  const dispatch = useDispatch();
+  const { examinations: exams, examMarksStudents: students } = useSelector((state) => state.operations);
+  const byUrl = useSelector((state) => state.academics.byUrl);
+  const sessions = byUrl['/college/academic/sessions'] || EMPTY_LIST;
+  const batches = byUrl['/college/academic/masters/batches?limit=200'] || EMPTY_LIST;
+  const classes = byUrl['/college/academic/classes'] || EMPTY_LIST;
+  const semesters = byUrl['/college/academic/semesters'] || EMPTY_LIST;
+  const subjects = byUrl['/college/academic/subjects'] || EMPTY_LIST;
+  const examTypes = byUrl['/college/academic/masters/exam-types?limit=200'] || EMPTY_LIST;
+  const gradings = byUrl['/college/academic/masters/grading-systems?limit=200'] || EMPTY_LIST;
+  const passingRules = byUrl['/college/academic/masters/passing-criteria?limit=200'] || EMPTY_LIST;
   const [marksModal, setMarksModal] = useState(null);
-  const [students, setStudents] = useState([]);
   const [marksMap, setMarksMap] = useState({});
   const [form, setForm] = useState({ examName: '', examType: 'INTERNAL', sessionId: '', batchId: '', classId: '', semesterId: '', subjectId: '', examTypeId: '', gradingId: '', passingCriteriaId: '', examDate: '', maxMarks: 100, passingMarks: 40 });
 
-  const load = () => apiClient.get('/college/examinations').then((r) => setExams(r.data.data || []));
+  const load = () => dispatch(fetchExaminations());
   useEffect(() => {
     load();
-    apiClient.get('/college/academic/sessions').then((r) => setSessions(r.data.data || []));
-    apiClient.get('/college/academic/masters/batches?limit=200').then((r) => setBatches(r.data.data || [])).catch(() => {});
-    apiClient.get('/college/academic/classes').then((r) => setClasses(r.data.data || []));
-    apiClient.get('/college/academic/semesters').then((r) => setSemesters(r.data.data || []));
-    apiClient.get('/college/academic/subjects').then((r) => setSubjects(r.data.data || []));
-    apiClient.get('/college/academic/masters/exam-types?limit=200').then((r) => setExamTypes(r.data.data || [])).catch(() => {});
-    apiClient.get('/college/academic/masters/grading-systems?limit=200').then((r) => setGradings(r.data.data || [])).catch(() => {});
-    apiClient.get('/college/academic/masters/passing-criteria?limit=200').then((r) => setPassingRules(r.data.data || [])).catch(() => {});
-  }, []);
+    dispatch(
+      fetchAcademicUrls([
+        '/college/academic/sessions',
+        '/college/academic/masters/batches?limit=200',
+        '/college/academic/classes',
+        '/college/academic/semesters',
+        '/college/academic/subjects',
+        '/college/academic/masters/exam-types?limit=200',
+        '/college/academic/masters/grading-systems?limit=200',
+        '/college/academic/masters/passing-criteria?limit=200',
+      ])
+    );
+  }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = async (e) => {
     e.preventDefault();
-    await apiClient.post('/college/examinations', {
-      ...form,
-      sessionId: Number(form.sessionId),
-      batchId: form.batchId ? Number(form.batchId) : null,
-      classId: Number(form.classId),
-      semesterId: form.semesterId ? Number(form.semesterId) : null,
-      subjectId: Number(form.subjectId),
-      examTypeId: form.examTypeId ? Number(form.examTypeId) : null,
-      gradingId: form.gradingId ? Number(form.gradingId) : null,
-      passingCriteriaId: form.passingCriteriaId ? Number(form.passingCriteriaId) : null,
-      maxMarks: Number(form.maxMarks),
-      passingMarks: Number(form.passingMarks),
-    });
+    await dispatch(
+      createExamination({
+        ...form,
+        sessionId: Number(form.sessionId),
+        batchId: form.batchId ? Number(form.batchId) : null,
+        classId: Number(form.classId),
+        semesterId: form.semesterId ? Number(form.semesterId) : null,
+        subjectId: Number(form.subjectId),
+        examTypeId: form.examTypeId ? Number(form.examTypeId) : null,
+        gradingId: form.gradingId ? Number(form.gradingId) : null,
+        passingCriteriaId: form.passingCriteriaId ? Number(form.passingCriteriaId) : null,
+        maxMarks: Number(form.maxMarks),
+        passingMarks: Number(form.passingMarks),
+      })
+    ).unwrap();
     load();
   };
 
   const openMarksEntry = async (exam) => {
-    const stuRes = await apiClient.get('/college/students', { params: { classId: exam.ClassId } });
-    const list = stuRes.data.data || [];
-    setStudents(list);
-    const mRes = await apiClient.get('/college/examinations/marks/list', { params: { examinationId: exam.ExaminationId } });
+    const { marks } = await dispatch(
+      openExamMarksData({ classId: exam.ClassId, examinationId: exam.ExaminationId })
+    ).unwrap();
     const init = {};
-    (mRes.data.data || []).forEach((m) => { init[m.StudentId] = m.MarksObtained ?? ''; });
+    marks.forEach((m) => { init[m.StudentId] = m.MarksObtained ?? ''; });
     setMarksMap(init);
     setMarksModal(exam);
   };
@@ -363,13 +406,13 @@ export function ExaminationsPage() {
       marksObtained: marksMap[s.StudentId] === '' || marksMap[s.StudentId] === undefined ? 0 : Number(marksMap[s.StudentId]),
       isAbsent: false,
     }));
-    await apiClient.post(`/college/examinations/${marksModal.ExaminationId}/marks`, { entries });
+    await dispatch(saveExamMarks({ examinationId: marksModal.ExaminationId, entries })).unwrap();
     setMarksModal(null);
     alert('Marks saved!');
   };
 
   const publish = async (id) => {
-    await apiClient.patch(`/college/examinations/${id}/publish`);
+    await dispatch(publishExamination(id)).unwrap();
     load();
   };
 
@@ -467,27 +510,22 @@ export function ExaminationsPage() {
 }
 
 export function CommunicationPage() {
-  const [notices, setNotices] = useState([]);
-  const [leaves, setLeaves] = useState([]);
-  const [emailLogs, setEmailLogs] = useState([]);
+  const dispatch = useDispatch();
+  const { notices, leaves, emailLogs } = useSelector((state) => state.operations);
   const [form, setForm] = useState({ title: '', content: '', targetAudience: 'ALL' });
 
-  const load = () => {
-    apiClient.get('/college/communication/notices').then((r) => setNotices(r.data.data || []));
-    apiClient.get('/college/communication/leaves').then((r) => setLeaves(r.data.data || []));
-    apiClient.get('/college/communication/email-logs').then((r) => setEmailLogs(r.data.data || [])).catch(() => { });
-  };
-  useEffect(() => { load(); }, []);
+  const load = () => dispatch(fetchCommunicationData());
+  useEffect(() => { load(); }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const publish = async (e) => {
     e.preventDefault();
-    await apiClient.post('/college/communication/notices', form);
+    await dispatch(publishNotice(form)).unwrap();
     setForm({ title: '', content: '', targetAudience: 'ALL' });
     load();
   };
 
-  const decideLeave = async (id, approvalStatus) => {
-    await apiClient.patch(`/college/communication/leaves/${id}/decision`, { approvalStatus });
+  const decideLeaveHandler = async (id, approvalStatus) => {
+    await dispatch(decideLeave({ leaveId: id, approvalStatus })).unwrap();
     load();
   };
 
@@ -530,8 +568,8 @@ export function CommunicationPage() {
             header: 'Decision',
             render: (r) => r.ApprovalStatus === 'PENDING' && (
               <div className="flex gap-2">
-                <button onClick={() => decideLeave(r.LeaveId, 'APPROVED')} className="btn-secondary px-2 py-1 text-xs">Approve</button>
-                <button onClick={() => decideLeave(r.LeaveId, 'REJECTED')} className="btn-danger px-2 py-1 text-xs">Reject</button>
+                <button onClick={() => decideLeaveHandler(r.LeaveId, 'APPROVED')} className="btn-secondary px-2 py-1 text-xs">Approve</button>
+                <button onClick={() => decideLeaveHandler(r.LeaveId, 'REJECTED')} className="btn-danger px-2 py-1 text-xs">Reject</button>
               </div>
             ),
           },
@@ -556,26 +594,28 @@ export function CommunicationPage() {
 }
 
 export function ReportsPage() {
+  const dispatch = useDispatch();
+  const report = useSelector((state) => state.operations.report);
+  const byUrl = useSelector((state) => state.academics.byUrl);
+  const batches = byUrl['/college/academic/masters/batches?limit=200'] || EMPTY_LIST;
   const [type, setType] = useState('students');
   const [batchId, setBatchId] = useState('');
-  const [batches, setBatches] = useState([]);
-  const [report, setReport] = useState({ title: '', columns: [], rows: [] });
 
   useEffect(() => {
-    apiClient.get('/college/academic/masters/batches?limit=200').then((r) => setBatches(r.data.data || [])).catch(() => {});
-  }, []);
+    dispatch(fetchAcademicUrls(['/college/academic/masters/batches?limit=200']));
+  }, [dispatch]);
 
   useEffect(() => {
-    apiClient.get(`/college/reports/${type}`, { params: batchId ? { batchId } : {} }).then((r) => setReport(r.data.data));
-  }, [type, batchId]);
+    dispatch(fetchReport({ type, batchId }));
+  }, [type, batchId, dispatch]);
 
   const download = async (format) => {
-    const res = await apiClient.get(`/college/reports/${type}`, { params: { format, ...(batchId ? { batchId } : {}) }, responseType: 'blob' });
-    const url = URL.createObjectURL(res.data);
+    const { objectUrl } = await dispatch(downloadReport({ type, format, batchId })).unwrap();
     const a = document.createElement('a');
-    a.href = url;
+    a.href = objectUrl;
     a.download = `${type}-report.${format === 'excel' ? 'xlsx' : 'pdf'}`;
     a.click();
+    URL.revokeObjectURL(objectUrl);
   };
 
   return (
@@ -610,43 +650,36 @@ export function ReportsPage() {
 }
 
 export function RbacPage() {
-  const [roles, setRoles] = useState([]);
-  const [catalog, setCatalog] = useState([]);
-  const [history, setHistory] = useState([]);
+  const dispatch = useDispatch();
+  const { roles, permissionsCatalog: catalog, rbacHistory: history } = useSelector((state) => state.operations);
   const [selectedRole, setSelectedRole] = useState(null);
   const [selectedPermIds, setSelectedPermIds] = useState(new Set());
   const [roleForm, setRoleForm] = useState({ roleCode: '', roleName: '', dataScope: 'COLLEGE' });
 
-  const load = async () => {
-    const [rRes, pRes, hRes] = await Promise.all([
-      apiClient.get('/college/rbac/roles'),
-      apiClient.get('/college/rbac/permissions'),
-      apiClient.get('/college/rbac/history'),
-    ]);
-    setRoles(rRes.data.data || []);
-    setCatalog(pRes.data.data || []);
-    setHistory(hRes.data.data || []);
-  };
-  useEffect(() => { load(); }, []);
+  const load = () => dispatch(fetchRbacData());
+  useEffect(() => { load(); }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const createRole = async (e) => {
     e.preventDefault();
-    await apiClient.post('/college/rbac/roles', roleForm);
+    await dispatch(createRbacRole(roleForm)).unwrap();
     setRoleForm({ roleCode: '', roleName: '', dataScope: 'COLLEGE' });
     load();
   };
 
   const selectRole = async (role) => {
     setSelectedRole(role);
-    const res = await apiClient.get(`/college/rbac/roles/${role.RoleId}/permissions`);
-    setSelectedPermIds(new Set((res.data.data || []).map((p) => p.PermissionId)));
+    const permIds = await dispatch(fetchRolePermissions(role.RoleId)).unwrap();
+    setSelectedPermIds(new Set(permIds));
   };
 
   const savePermissions = async () => {
     if (!selectedRole) return;
-    await apiClient.put(`/college/rbac/roles/${selectedRole.RoleId}/permissions`, {
-      permissions: Array.from(selectedPermIds).map((id) => ({ permissionId: id, isAllowed: true })),
-    });
+    await dispatch(
+      saveRolePermissions({
+        roleId: selectedRole.RoleId,
+        permissionIds: Array.from(selectedPermIds),
+      })
+    ).unwrap();
     alert('Permissions saved!');
   };
 
@@ -732,41 +765,43 @@ export function RbacPage() {
 function formSafe(v) { return v || ''; }
 
 export function SettingsPage() {
-  const [fields, setFields] = useState([]);
+  const dispatch = useDispatch();
+  const fields = useSelector((state) => state.operations.customFields);
   const [fieldForm, setFieldForm] = useState({ moduleCode: 'ENQUIRY', fieldKey: '', fieldLabel: '', fieldType: 'TEXT' });
   const [brandingForm, setBrandingForm] = useState({ emailSenderName: '', emailFromAddress: '', emailReplyTo: '', emailBrandColor: '#1e3a8a', emailFooterText: '' });
   const load = () => {
-    apiClient.get('/college/settings/custom-fields').then((r) => setFields(r.data.data || []));
-    apiClient.get('/college/settings').then((r) => {
-      const c = r.data.data?.college;
-      if (c) {
-        setBrandingForm({
-          emailSenderName: c.EmailSenderName || '',
-          emailFromAddress: c.EmailFromAddress || '',
-          emailReplyTo: c.EmailReplyTo || '',
-          emailBrandColor: c.EmailBrandColor || '#1e3a8a',
-          emailFooterText: c.EmailFooterText || '',
-        });
-      }
-    }).catch(() => { });
+    dispatch(fetchCollegeSettingsData())
+      .unwrap()
+      .then(({ collegeSettings: c }) => {
+        if (c) {
+          setBrandingForm({
+            emailSenderName: c.EmailSenderName || '',
+            emailFromAddress: c.EmailFromAddress || '',
+            emailReplyTo: c.EmailReplyTo || '',
+            emailBrandColor: c.EmailBrandColor || '#1e3a8a',
+            emailFooterText: c.EmailFooterText || '',
+          });
+        }
+      })
+      .catch(() => {});
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addField = async (e) => {
     e.preventDefault();
-    await apiClient.post('/college/settings/custom-fields', fieldForm);
+    await dispatch(addCustomField(fieldForm)).unwrap();
     setFieldForm({ moduleCode: 'ENQUIRY', fieldKey: '', fieldLabel: '', fieldType: 'TEXT' });
     load();
   };
 
   const saveBranding = async (e) => {
     e.preventDefault();
-    await apiClient.put('/college/settings', brandingForm);
+    await dispatch(saveEmailBranding(brandingForm)).unwrap();
     alert('College email branding saved!');
   };
 
   const triggerBackup = async () => {
-    await apiClient.post('/college/settings/backups');
+    await dispatch(triggerCollegeBackup()).unwrap();
     alert('College backup exported!');
   };
 

@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { BookOpen, CalendarCheck, FileText, Users } from 'lucide-react';
-import apiClient from '../../services/apiClient';
 import { DataTable, StatCard, StatusBadge } from '../../components/common/UIPrimitives';
+import { applyStaffLeave, fetchStaffDashboard, fetchStaffStudents } from '../../redux/slices/panelsSlice';
 
 export function StaffDashboardPage() {
-  const [data, setData] = useState(null);
+  const dispatch = useDispatch();
+  const data = useSelector((state) => state.panels.staffDashboard);
   useEffect(() => {
-    apiClient.get('/staff-panel/dashboard').then((r) => setData(r.data.data));
-  }, []);
+    dispatch(fetchStaffDashboard());
+  }, [dispatch]);
 
   return (
     <div className="space-y-6">
@@ -36,10 +38,11 @@ export function StaffDashboardPage() {
 }
 
 export function StaffStudentsPage() {
-  const [rows, setRows] = useState([]);
+  const dispatch = useDispatch();
+  const rows = useSelector((state) => state.panels.staffStudents);
   useEffect(() => {
-    apiClient.get('/staff-panel/students').then((r) => setRows(r.data.data || []));
-  }, []);
+    dispatch(fetchStaffStudents());
+  }, [dispatch]);
   return (
     <div className="space-y-4">
       <h2 className="text-xl font-bold text-slate-900">My Assigned Students</h2>
@@ -59,15 +62,16 @@ export function StaffStudentsPage() {
 }
 
 export function StaffLeavesPage() {
-  const [data, setData] = useState({ myLeaves: [] });
+  const dispatch = useDispatch();
+  const data = useSelector((state) => state.panels.staffDashboard) || { myLeaves: [] };
   const [form, setForm] = useState({ fromDate: '', toDate: '', reason: '' });
 
-  const load = () => apiClient.get('/staff-panel/dashboard').then((r) => setData(r.data.data));
-  useEffect(() => { load(); }, []);
+  const load = () => dispatch(fetchStaffDashboard());
+  useEffect(() => { load(); }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (e) => {
     e.preventDefault();
-    await apiClient.post('/staff-panel/leaves', form);
+    await dispatch(applyStaffLeave(form)).unwrap();
     setForm({ fromDate: '', toDate: '', reason: '' });
     load();
   };

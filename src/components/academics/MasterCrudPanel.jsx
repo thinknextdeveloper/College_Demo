@@ -1,12 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { Edit3, Eye, Plus, Search, Trash2 } from 'lucide-react';
-import apiClient from '../../services/apiClient';
 import { Modal, StatusBadge } from '../common/UIPrimitives';
+import {
+  deleteMasterRecord,
+  fetchMasterList,
+  saveMasterRecord,
+  toggleMasterRecordStatus,
+} from '../../redux/slices/academicSlice';
+
+const EMPTY_ROWS = [];
 
 export default function MasterCrudPanel({ masterDef, lookups = {}, onChanged, extraRowAction = null }) {
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const dispatch = useDispatch();
+  const rows = useSelector((state) => state.academics.mastersByEndpoint[masterDef.endpoint]) || EMPTY_ROWS;
+  const endpointStatus = useSelector((state) => state.academics.masterStatusByEndpoint[masterDef.endpoint]);
+  const actionStatus = useSelector((state) => state.academics.actionStatus);
+  const loading = endpointStatus === 'loading';
+  const saving = actionStatus === 'loading';
+
   const [banner, setBanner] = useState(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -19,16 +31,12 @@ export default function MasterCrudPanel({ masterDef, lookups = {}, onChanged, ex
   const [form, setForm] = useState({});
 
   const loadRows = useCallback(async () => {
-    setLoading(true);
     try {
-      const res = await apiClient.get(masterDef.endpoint, { params: { limit: 200 } });
-      setRows(res.data.data || []);
-    } catch (err) {
-      setBanner({ type: 'error', text: err.response?.data?.message || `Failed to load ${masterDef.pluralLabel}.` });
-    } finally {
-      setLoading(false);
+      await dispatch(fetchMasterList(masterDef.endpoint)).unwrap();
+    } catch (errMsg) {
+      setBanner({ type: 'error', text: errMsg || `Failed to load ${masterDef.pluralLabel}.` });
     }
-  }, [masterDef.endpoint, masterDef.pluralLabel]);
+  }, [dispatch, masterDef.endpoint, masterDef.pluralLabel]);
 
   useEffect(() => {
     setSearch('');
@@ -111,46 +119,57 @@ export default function MasterCrudPanel({ masterDef, lookups = {}, onChanged, ex
         }
       }
 
-      if (modalMode === 'edit' && editingRow) {
-        await apiClient.put(`${masterDef.endpoint}/${editingRow[masterDef.pkField]}`, payload);
-        setBanner({ type: 'success', text: `${masterDef.label} updated successfully.` });
-      } else {
-        await apiClient.post(masterDef.endpoint, payload);
-        setBanner({ type: 'success', text: `${masterDef.label} created successfully.` });
-      }
+      await dispatch(
+        saveMasterRecord({
+          endpoint: masterDef.endpoint,
+          pkValue: modalMode === 'edit' && editingRow ? editingRow[masterDef.pkField] : null,
+          payload,
+        })
+      ).unwrap();
+      setBanner({
+        type: 'success',
+        text: `${masterDef.label} ${modalMode === 'edit' && editingRow ? 'updated' : 'created'} successfully.`,
+      });
       setModalMode(null);
       await loadRows();
       if (onChanged) await onChanged();
-    } catch (err) {
-      const details = err.response?.data?.details;
-      const detailMsg = details ? Object.values(details).flat().join('; ') : '';
-      setBanner({ type: 'error', text: detailMsg || err.response?.data?.message || `Failed to save ${masterDef.label}.` });
-    } finally {
-      setSaving(false);
+    } catch (errMsg) {
+      setBanner({ type: 'error', text: errMsg || `Failed to save ${masterDef.label}.` });
     }
   };
 
   const toggleStatus = async (row) => {
     setBanner(null);
     try {
-      await apiClient.patch(`${masterDef.endpoint}/${row[masterDef.pkField]}/status`, { isActive: !row.IsActive });
+      await dispatch(
+        toggleMasterRecordStatus({
+          endpoint: masterDef.endpoint,
+          pkValue: row[masterDef.pkField],
+          isActive: !row.IsActive,
+        })
+      ).unwrap();
       setBanner({ type: 'success', text: `${masterDef.label} ${row.IsActive ? 'deactivated' : 'activated'}.` });
       await loadRows();
       if (onChanged) await onChanged();
-    } catch (err) {
-      setBanner({ type: 'error', text: err.response?.data?.message || 'Status update failed.' });
+    } catch (errMsg) {
+      setBanner({ type: 'error', text: errMsg || 'Status update failed.' });
     }
   };
 
   const handleDelete = async (row) => {
     setBanner(null);
     try {
-      await apiClient.delete(`${masterDef.endpoint}/${row[masterDef.pkField]}`);
+      await dispatch(
+        deleteMasterRecord({
+          endpoint: masterDef.endpoint,
+          pkValue: row[masterDef.pkField],
+        })
+      ).unwrap();
       setBanner({ type: 'success', text: `${masterDef.label} deleted safely.` });
       await loadRows();
       if (onChanged) await onChanged();
-    } catch (err) {
-      setBanner({ type: 'error', text: err.response?.data?.message || `Cannot delete ${masterDef.label}.` });
+    } catch (errMsg) {
+      setBanner({ type: 'error', text: errMsg || `Cannot delete ${masterDef.label}.` });
     }
   };
 

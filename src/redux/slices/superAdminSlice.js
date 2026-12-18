@@ -1,0 +1,311 @@
+import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
+import apiClient from '../../services/apiClient';
+import { extractApiError } from '../thunkHelper';
+
+export const fetchSuperAdminDashboard = createAsyncThunk(
+  'superAdmin/fetchDashboard',
+  async (_, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.get('/super-admin/dashboard');
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to load dashboard'));
+    }
+  }
+);
+
+export const fetchColleges = createAsyncThunk(
+  'superAdmin/fetchColleges',
+  async (_, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.get('/super-admin/colleges');
+      return res.data.data || [];
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to load colleges'));
+    }
+  }
+);
+
+export const createCollege = createAsyncThunk(
+  'superAdmin/createCollege',
+  async (form, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.post('/super-admin/colleges', form);
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to create college'));
+    }
+  }
+);
+
+export const toggleCollegeStatus = createAsyncThunk(
+  'superAdmin/toggleCollegeStatus',
+  async ({ collegeId, status }, { rejectWithValue }) => {
+    try {
+      await apiClient.patch(`/super-admin/colleges/${collegeId}/status`, { status });
+      return { collegeId, status };
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to update college status'));
+    }
+  }
+);
+
+export const fetchCollegeModules = createAsyncThunk(
+  'superAdmin/fetchCollegeModules',
+  async (collegeId, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.get(`/super-admin/colleges/${collegeId}/modules`);
+      return res.data.data || [];
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to fetch modules'));
+    }
+  }
+);
+
+export const saveCollegeModules = createAsyncThunk(
+  'superAdmin/saveCollegeModules',
+  async ({ collegeId, modules }, { rejectWithValue }) => {
+    try {
+      await apiClient.put(`/super-admin/colleges/${collegeId}/modules`, { modules });
+      return { collegeId, modules };
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to save module settings'));
+    }
+  }
+);
+
+export const fetchGlobalUsers = createAsyncThunk(
+  'superAdmin/fetchGlobalUsers',
+  async (_, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.get('/super-admin/users');
+      return res.data.data || [];
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to load global users'));
+    }
+  }
+);
+
+export const resetGlobalUserPassword = createAsyncThunk(
+  'superAdmin/resetGlobalUserPassword',
+  async (userId, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.post(`/super-admin/users/${userId}/reset-password`, {});
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to reset user password'));
+    }
+  }
+);
+
+export const fetchSuperAdminOps = createAsyncThunk(
+  'superAdmin/fetchOps',
+  async (mode, { rejectWithValue }) => {
+    try {
+      const url =
+        mode === 'loginHistory'
+          ? '/super-admin/login-history'
+          : mode === 'backups'
+            ? '/super-admin/backups'
+            : '/super-admin/activity-logs';
+      const res = await apiClient.get(url);
+      return res.data.data || [];
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to load operations logs'));
+    }
+  }
+);
+
+export const triggerPlatformBackup = createAsyncThunk(
+  'superAdmin/triggerBackup',
+  async (_, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.post('/super-admin/backups', {});
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to trigger backup'));
+    }
+  }
+);
+
+export const fetchSmtpAll = createAsyncThunk(
+  'superAdmin/fetchSmtpAll',
+  async (_, { rejectWithValue }) => {
+    try {
+      const [cfgRes, logsRes] = await Promise.all([
+        apiClient.get('/super-admin/smtp-configs'),
+        apiClient.get('/super-admin/email-logs'),
+      ]);
+      return {
+        configs: cfgRes.data.data || [],
+        emailLogs: logsRes.data.data || [],
+      };
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to load SMTP configuration'));
+    }
+  }
+);
+
+export const saveSmtpConfig = createAsyncThunk(
+  'superAdmin/saveSmtpConfig',
+  async ({ editingId, payload }, { rejectWithValue }) => {
+    try {
+      const res = editingId
+        ? await apiClient.put(`/super-admin/smtp-configs/${editingId}`, payload)
+        : await apiClient.post('/super-admin/smtp-configs', payload);
+      return res.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to save SMTP configuration.'));
+    }
+  }
+);
+
+export const setDefaultSmtpConfig = createAsyncThunk(
+  'superAdmin/setDefaultSmtpConfig',
+  async (smtpConfigId, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.patch(`/super-admin/smtp-configs/${smtpConfigId}/default`);
+      return res.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to set default SMTP configuration.'));
+    }
+  }
+);
+
+export const toggleSmtpConfigStatus = createAsyncThunk(
+  'superAdmin/toggleSmtpConfigStatus',
+  async ({ smtpConfigId, isEnabled }, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.patch(`/super-admin/smtp-configs/${smtpConfigId}/status`, { isEnabled });
+      return res.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Could not update SMTP status.'));
+    }
+  }
+);
+
+export const testSmtpConnection = createAsyncThunk(
+  'superAdmin/testSmtpConnection',
+  async (smtpConfigId, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.post(`/super-admin/smtp-configs/${smtpConfigId}/test-connection`);
+      return res.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'SMTP connection verification failed.'));
+    }
+  }
+);
+
+export const sendSmtpTestEmail = createAsyncThunk(
+  'superAdmin/sendSmtpTestEmail',
+  async ({ smtpConfigId, payload }, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.post(`/super-admin/smtp-configs/${smtpConfigId}/send-test`, payload);
+      return res.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to send test email.'));
+    }
+  }
+);
+
+const initialState = {
+  dashboard: null,
+  colleges: [],
+  collegeModules: [],
+  globalUsers: [],
+  opsRows: [],
+  smtpConfigs: [],
+  emailLogs: [],
+  status: 'idle',
+  actionStatus: 'idle',
+  error: null,
+};
+
+const superAdminSlice = createSlice({
+  name: 'superAdmin',
+  initialState,
+  reducers: {
+    setCollegeModulesLocal(state, action) {
+      state.collegeModules = action.payload;
+    },
+    clearSuperAdminError(state) {
+      state.error = null;
+    },
+  },
+  extraReducers: (builder) => {
+    const fetchThunks = [
+      fetchSuperAdminDashboard,
+      fetchColleges,
+      fetchCollegeModules,
+      fetchGlobalUsers,
+      fetchSuperAdminOps,
+      fetchSmtpAll,
+    ];
+    const actionThunks = [
+      createCollege,
+      toggleCollegeStatus,
+      saveCollegeModules,
+      resetGlobalUserPassword,
+      triggerPlatformBackup,
+      saveSmtpConfig,
+      setDefaultSmtpConfig,
+      toggleSmtpConfigStatus,
+      testSmtpConnection,
+      sendSmtpTestEmail,
+    ];
+
+    builder
+      .addCase(fetchSuperAdminDashboard.fulfilled, (state, action) => {
+        state.dashboard = action.payload;
+      })
+      .addCase(fetchColleges.fulfilled, (state, action) => {
+        state.colleges = action.payload;
+      })
+      .addCase(fetchCollegeModules.fulfilled, (state, action) => {
+        state.collegeModules = action.payload;
+      })
+      .addCase(fetchGlobalUsers.fulfilled, (state, action) => {
+        state.globalUsers = action.payload;
+      })
+      .addCase(fetchSuperAdminOps.fulfilled, (state, action) => {
+        state.opsRows = action.payload;
+      })
+      .addCase(fetchSmtpAll.fulfilled, (state, action) => {
+        state.smtpConfigs = action.payload.configs;
+        state.emailLogs = action.payload.emailLogs;
+      });
+
+    fetchThunks.forEach((thunk) => {
+      builder
+        .addCase(thunk.pending, (state) => {
+          state.status = 'loading';
+          state.error = null;
+        })
+        .addCase(thunk.fulfilled, (state) => {
+          state.status = 'succeeded';
+        })
+        .addCase(thunk.rejected, (state, action) => {
+          state.status = 'failed';
+          state.error = action.payload;
+        });
+    });
+
+    actionThunks.forEach((thunk) => {
+      builder
+        .addCase(thunk.pending, (state) => {
+          state.actionStatus = 'loading';
+          state.error = null;
+        })
+        .addCase(thunk.fulfilled, (state) => {
+          state.actionStatus = 'succeeded';
+        })
+        .addCase(thunk.rejected, (state, action) => {
+          state.actionStatus = 'failed';
+          state.error = action.payload;
+        });
+    });
+  },
+});
+
+export const { setCollegeModulesLocal, clearSuperAdminError } = superAdminSlice.actions;
+export default superAdminSlice.reducer;

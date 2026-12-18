@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useEffect, useMemo, useState } from 'react';
-import apiClient from '../services/apiClient';
+import React, { createContext, useCallback, useEffect, useMemo } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { loadSession, loginUser, logoutUser } from '../redux/slices/authSlice';
 
 export const AuthContext = createContext(null);
 
@@ -12,58 +13,33 @@ export function getHomePathForUser(user) {
 }
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const dispatch = useDispatch();
+  const { user, status } = useSelector((state) => state.auth);
+  const loading = status === 'idle' || status === 'loading';
 
-  const loadSession = useCallback(async () => {
-    const token = localStorage.getItem('erp_access_token');
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-    try {
-      const res = await apiClient.get('/auth/me');
-      setUser(res.data.data);
-    } catch {
-      localStorage.removeItem('erp_access_token');
-      localStorage.removeItem('erp_refresh_token');
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const refreshUser = useCallback(() => dispatch(loadSession()).unwrap().catch(() => null), [dispatch]);
 
   useEffect(() => {
-    loadSession();
-  }, [loadSession]);
+    dispatch(loadSession());
+  }, [dispatch]);
 
-  const login = async (credentials) => {
-    const res = await apiClient.post('/auth/login', credentials);
-    const { accessToken, refreshToken, user: userData } = res.data.data;
-    localStorage.setItem('erp_access_token', accessToken);
-    if (refreshToken) localStorage.setItem('erp_refresh_token', refreshToken);
-    setUser(userData);
-    return userData;
-  };
+  const login = useCallback(
+    (credentials) => dispatch(loginUser(credentials)).unwrap(),
+    [dispatch]
+  );
 
-  const logout = async () => {
-    try {
-      await apiClient.post('/auth/logout');
-    } catch {
-      // ignore network error on logout
-    }
-    localStorage.removeItem('erp_access_token');
-    localStorage.removeItem('erp_refresh_token');
-    setUser(null);
-  };
+  const logout = useCallback(
+    () => dispatch(logoutUser()).unwrap().catch(() => null),
+    [dispatch]
+  );
 
   const value = useMemo(() => ({
     user,
     loading,
     login,
     logout,
-    refreshUser: loadSession,
-  }), [user, loading, loadSession]);
+    refreshUser,
+  }), [user, loading, login, logout, refreshUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

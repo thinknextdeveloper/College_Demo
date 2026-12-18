@@ -1,74 +1,94 @@
 import React, { useEffect, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { Check, Copy, Eye, EyeOff, KeyRound, Plus, Search, ShieldAlert, Trash2 } from 'lucide-react';
-import apiClient from '../../services/apiClient';
 import { DataTable, Modal, StatusBadge } from '../../components/common/UIPrimitives';
+import { fetchAcademicUrls } from '../../redux/slices/academicSlice';
+import { saveAcademicItem } from '../../redux/slices/academicSlice';
+import {
+  createStaff,
+  createStudent,
+  deleteStaff,
+  deleteStudent,
+  fetchStaff,
+  fetchStudents,
+  promoteStudent,
+  resetStaffPassword,
+  restoreStudent,
+} from '../../redux/slices/peopleSlice';
+
+const EMPTY_LIST = [];
 
 export function StudentsPage() {
-  const [rows, setRows] = useState([]);
-  const [batches, setBatches] = useState([]);
-  const [sessions, setSessions] = useState([]);
-  const [courses, setCourses] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [classes, setClasses] = useState([]);
-  const [semesters, setSemesters] = useState([]);
-  const [sections, setSections] = useState([]);
+  const dispatch = useDispatch();
+  const rows = useSelector((state) => state.people.students);
+  const byUrl = useSelector((state) => state.academics.byUrl);
+  const batches = byUrl['/college/academic/masters/batches?limit=200'] || EMPTY_LIST;
+  const sessions = byUrl['/college/academic/sessions'] || EMPTY_LIST;
+  const courses = byUrl['/college/academic/courses'] || EMPTY_LIST;
+  const departments = byUrl['/college/academic/departments'] || EMPTY_LIST;
+  const classes = byUrl['/college/academic/classes'] || EMPTY_LIST;
+  const semesters = byUrl['/college/academic/semesters'] || EMPTY_LIST;
+  const sections = byUrl['/college/academic/sections'] || EMPTY_LIST;
   const [batchFilter, setBatchFilter] = useState('');
   const [showDeleted, setShowDeleted] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [stuForm, setStuForm] = useState({ studentName: '', mobileNumber: '', email: '', rollNo: '', courseId: '', departmentId: '', sessionId: '', batchId: '', classId: '', semesterId: '', sectionId: '' });
 
   const load = () =>
-    apiClient
-      .get('/college/students', { params: { showDeleted, ...(batchFilter ? { batchId: batchFilter } : {}) } })
-      .then((r) => setRows(r.data.data || []));
+    dispatch(fetchStudents({ showDeleted, ...(batchFilter ? { batchId: batchFilter } : {}) }));
 
   useEffect(() => {
     load();
-  }, [showDeleted, batchFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showDeleted, batchFilter, dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const safe = (u, set) => apiClient.get(u).then((r) => set(r.data.data || [])).catch(() => {});
-    safe('/college/academic/masters/batches?limit=200', setBatches);
-    safe('/college/academic/sessions', setSessions);
-    safe('/college/academic/courses', setCourses);
-    safe('/college/academic/departments', setDepartments);
-    safe('/college/academic/classes', setClasses);
-    safe('/college/academic/semesters', setSemesters);
-    safe('/college/academic/sections', setSections);
-  }, []);
+    dispatch(
+      fetchAcademicUrls([
+        '/college/academic/masters/batches?limit=200',
+        '/college/academic/sessions',
+        '/college/academic/courses',
+        '/college/academic/departments',
+        '/college/academic/classes',
+        '/college/academic/semesters',
+        '/college/academic/sections',
+      ])
+    );
+  }, [dispatch]);
 
   const createStudentProfile = async (e) => {
     e.preventDefault();
-    await apiClient.post('/college/students', {
-      studentName: stuForm.studentName,
-      mobileNumber: stuForm.mobileNumber,
-      email: stuForm.email || null,
-      rollNo: stuForm.rollNo || null,
-      courseId: Number(stuForm.courseId),
-      departmentId: stuForm.departmentId ? Number(stuForm.departmentId) : null,
-      sessionId: Number(stuForm.sessionId),
-      batchId: stuForm.batchId ? Number(stuForm.batchId) : null,
-      classId: stuForm.classId ? Number(stuForm.classId) : null,
-      semesterId: stuForm.semesterId ? Number(stuForm.semesterId) : null,
-      sectionId: stuForm.sectionId ? Number(stuForm.sectionId) : null,
-    });
+    await dispatch(
+      createStudent({
+        studentName: stuForm.studentName,
+        mobileNumber: stuForm.mobileNumber,
+        email: stuForm.email || null,
+        rollNo: stuForm.rollNo || null,
+        courseId: Number(stuForm.courseId),
+        departmentId: stuForm.departmentId ? Number(stuForm.departmentId) : null,
+        sessionId: Number(stuForm.sessionId),
+        batchId: stuForm.batchId ? Number(stuForm.batchId) : null,
+        classId: stuForm.classId ? Number(stuForm.classId) : null,
+        semesterId: stuForm.semesterId ? Number(stuForm.semesterId) : null,
+        sectionId: stuForm.sectionId ? Number(stuForm.sectionId) : null,
+      })
+    ).unwrap();
     setCreateOpen(false);
     setStuForm({ studentName: '', mobileNumber: '', email: '', rollNo: '', courseId: '', departmentId: '', sessionId: '', batchId: '', classId: '', semesterId: '', sectionId: '' });
     load();
   };
 
   const promote = async (student, actionType) => {
-    await apiClient.post(`/college/students/${student.StudentId}/promote`, { actionType });
+    await dispatch(promoteStudent({ studentId: student.StudentId, actionType })).unwrap();
     load();
   };
 
   const restore = async (studentId) => {
-    await apiClient.post(`/college/students/${studentId}/restore`);
+    await dispatch(restoreStudent(studentId)).unwrap();
     load();
   };
 
   const softDelete = async (studentId) => {
-    await apiClient.delete(`/college/students/${studentId}`);
+    await dispatch(deleteStudent(studentId)).unwrap();
     load();
   };
 
@@ -176,43 +196,46 @@ const INITIAL_STAFF_FORM = {
 };
 
 export function StaffPage() {
-  const [rows, setRows] = useState([]);
-  const [depts, setDepts] = useState([]);
-  const [designations, setDesignations] = useState([]);
-  const [facultyTypes, setFacultyTypes] = useState([]);
-  const [facultyCategories, setFacultyCategories] = useState([]);
+  const dispatch = useDispatch();
+  const rows = useSelector((state) => state.people.staff);
+  const actionStatus = useSelector((state) => state.people.actionStatus);
+  const byUrl = useSelector((state) => state.academics.byUrl);
+  const depts = byUrl['/college/academic/departments'] || EMPTY_LIST;
+  const designations = byUrl['/college/academic/masters/designations?limit=200'] || EMPTY_LIST;
+  const facultyTypes = byUrl['/college/academic/masters/faculty-types?limit=200'] || EMPTY_LIST;
+  const facultyCategories = byUrl['/college/academic/masters/faculty-categories?limit=200'] || EMPTY_LIST;
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const submitting = actionStatus === 'loading';
   const [formError, setFormError] = useState('');
   const [banner, setBanner] = useState(null);
   const [credsModal, setCredsModal] = useState(null);
   const [copied, setCopied] = useState(false);
   const [form, setForm] = useState(INITIAL_STAFF_FORM);
 
-  const load = () =>
-    apiClient
-      .get('/college/staff', { params: search ? { search } : {} })
-      .then((r) => setRows(r.data.data || []));
+  const load = () => dispatch(fetchStaff(search ? { search } : {}));
 
   useEffect(() => {
     load();
-    apiClient.get('/college/academic/departments').then((r) => setDepts(r.data.data || [])).catch(() => { });
-    apiClient.get('/college/academic/masters/designations?limit=200').then((r) => setDesignations(r.data.data || [])).catch(() => { });
-    apiClient.get('/college/academic/masters/faculty-types?limit=200').then((r) => setFacultyTypes(r.data.data || [])).catch(() => { });
-    apiClient.get('/college/academic/masters/faculty-categories?limit=200').then((r) => setFacultyCategories(r.data.data || [])).catch(() => { });
-  }, []);
+    dispatch(
+      fetchAcademicUrls([
+        '/college/academic/departments',
+        '/college/academic/masters/designations?limit=200',
+        '/college/academic/masters/faculty-types?limit=200',
+        '/college/academic/masters/faculty-categories?limit=200',
+      ])
+    );
+  }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const t = setTimeout(() => { load(); }, 250);
     return () => clearTimeout(t);
-  }, [search]);
+  }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (e) => {
     e.preventDefault();
     setFormError('');
-    setSubmitting(true);
     try {
       const selectedDesg = designations.find((d) => String(d.DesignationId) === String(form.designationId));
       const payload = {
@@ -229,8 +252,7 @@ export function StaffPage() {
         username: form.username ? form.username.trim() : null,
         password: form.password ? form.password : null,
       };
-      const res = await apiClient.post('/college/staff', payload);
-      const data = res.data.data;
+      const data = await dispatch(createStaff(payload)).unwrap();
       setOpen(false);
       setForm(INITIAL_STAFF_FORM);
       setShowPassword(false);
@@ -244,21 +266,15 @@ export function StaffPage() {
         emailDelivery: data.emailDelivery,
       });
       await load();
-    } catch (err) {
-      const details = err.response?.data?.details;
-      const detailText = details ? Object.values(details).flat().join('; ') : '';
-      setFormError(detailText || err.response?.data?.message || 'Failed to create staff account.');
-    } finally {
-      setSubmitting(false);
+    } catch (errMsg) {
+      setFormError(errMsg || 'Failed to create staff account.');
     }
   };
 
   const resetPassword = async (staff) => {
     setBanner(null);
-    setSubmitting(true);
     try {
-      const res = await apiClient.post(`/college/staff/${staff.StaffId}/reset-password`, {});
-      const data = res.data.data;
+      const data = await dispatch(resetStaffPassword(staff.StaffId)).unwrap();
       setCopied(false);
       setCredsModal({
         title: 'Staff Password Reset (Shown Once)',
@@ -268,21 +284,19 @@ export function StaffPage() {
         emailDelivery: data.emailDelivery,
       });
       setBanner({ type: 'success', text: `Generated a new temporary password for ${staff.FullName}.` });
-    } catch (err) {
-      setBanner({ type: 'error', text: err.response?.data?.message || 'Failed to reset staff password.' });
-    } finally {
-      setSubmitting(false);
+    } catch (errMsg) {
+      setBanner({ type: 'error', text: errMsg || 'Failed to reset staff password.' });
     }
   };
 
-  const deleteStaff = async (staff) => {
+  const deleteStaffHandler = async (staff) => {
     setBanner(null);
     try {
-      await apiClient.delete(`/college/staff/${staff.StaffId}`);
+      await dispatch(deleteStaff(staff.StaffId)).unwrap();
       setBanner({ type: 'success', text: `Staff member "${staff.FullName}" removed.` });
       await load();
-    } catch (err) {
-      setBanner({ type: 'error', text: err.response?.data?.message || 'Failed to delete staff member.' });
+    } catch (errMsg) {
+      setBanner({ type: 'error', text: errMsg || 'Failed to delete staff member.' });
     }
   };
 
@@ -363,7 +377,7 @@ export function StaffPage() {
                 <button disabled={submitting} onClick={() => resetPassword(r)} className="btn-secondary px-2 py-1 text-xs">
                   <KeyRound className="h-3 w-3" /> Reset Password
                 </button>
-                <button disabled={submitting} onClick={() => deleteStaff(r)} className="btn-danger px-2 py-1 text-xs">
+                <button disabled={submitting} onClick={() => deleteStaffHandler(r)} className="btn-danger px-2 py-1 text-xs">
                   <Trash2 className="h-3 w-3" /> Delete
                 </button>
               </div>
@@ -500,51 +514,46 @@ export function StaffPage() {
 }
 
 export function AcademicsPage() {
+  const dispatch = useDispatch();
+  const byUrl = useSelector((state) => state.academics.byUrl);
+  const staffList = useSelector((state) => state.people.staff);
+  const sessions = byUrl['/college/academic/sessions'] || EMPTY_LIST;
+  const departments = byUrl['/college/academic/departments'] || EMPTY_LIST;
+  const courses = byUrl['/college/academic/courses'] || EMPTY_LIST;
+  const classes = byUrl['/college/academic/classes'] || EMPTY_LIST;
+  const sections = byUrl['/college/academic/sections'] || EMPTY_LIST;
+  const subjects = byUrl['/college/academic/subjects'] || EMPTY_LIST;
+  const allocations = byUrl['/college/academic/allocations'] || EMPTY_LIST;
+  const timetables = byUrl['/college/academic/timetables'] || EMPTY_LIST;
+  const calendar = byUrl['/college/academic/calendar'] || EMPTY_LIST;
+  const holidays = byUrl['/college/academic/holidays'] || EMPTY_LIST;
   const [tab, setTab] = useState('sessions');
-  const [sessions, setSessions] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [courses, setCourses] = useState([]);
-  const [classes, setClasses] = useState([]);
-  const [sections, setSections] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-  const [staffList, setStaffList] = useState([]);
-  const [allocations, setAllocations] = useState([]);
-  const [timetables, setTimetables] = useState([]);
-  const [calendar, setCalendar] = useState([]);
-  const [holidays, setHolidays] = useState([]);
   const [form, setForm] = useState({});
 
   const loadAll = async () => {
-    const [s, d, c, cl, sec, sub, st, al, tt, cal, hol] = await Promise.all([
-      apiClient.get('/college/academic/sessions'),
-      apiClient.get('/college/academic/departments'),
-      apiClient.get('/college/academic/courses'),
-      apiClient.get('/college/academic/classes'),
-      apiClient.get('/college/academic/sections'),
-      apiClient.get('/college/academic/subjects'),
-      apiClient.get('/college/staff').catch(() => ({ data: { data: [] } })),
-      apiClient.get('/college/academic/allocations'),
-      apiClient.get('/college/academic/timetables'),
-      apiClient.get('/college/academic/calendar'),
-      apiClient.get('/college/academic/holidays'),
+    await Promise.all([
+      dispatch(
+        fetchAcademicUrls([
+          '/college/academic/sessions',
+          '/college/academic/departments',
+          '/college/academic/courses',
+          '/college/academic/classes',
+          '/college/academic/sections',
+          '/college/academic/subjects',
+          '/college/academic/allocations',
+          '/college/academic/timetables',
+          '/college/academic/calendar',
+          '/college/academic/holidays',
+        ])
+      ),
+      dispatch(fetchStaff()),
     ]);
-    setSessions(s.data.data || []);
-    setDepartments(d.data.data || []);
-    setCourses(c.data.data || []);
-    setClasses(cl.data.data || []);
-    setSections(sec.data.data || []);
-    setSubjects(sub.data.data || []);
-    setStaffList(st.data.data || []);
-    setAllocations(al.data.data || []);
-    setTimetables(tt.data.data || []);
-    setCalendar(cal.data.data || []);
-    setHolidays(hol.data.data || []);
   };
-  useEffect(() => { loadAll(); }, []);
+  useEffect(() => { loadAll(); }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const createItem = async (e) => {
     e.preventDefault();
-    await apiClient.post(`/college/academic/${tab}`, form);
+    await dispatch(saveAcademicItem({ tab, editingId: null, payload: form })).unwrap();
     setForm({});
     loadAll();
   };

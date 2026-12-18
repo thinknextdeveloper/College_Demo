@@ -1,45 +1,84 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { CheckCircle2, Edit3, Plus, Search, Star, Trash2, Users } from 'lucide-react';
-import apiClient from '../../services/apiClient';
 import { DataTable, Modal, StatusBadge } from '../../components/common/UIPrimitives';
 import MasterCrudPanel from '../../components/academics/MasterCrudPanel';
 import { MASTER_CATEGORIES, MASTER_DEFS } from '../../config/academicMastersUi.config';
+import {
+  deleteAcademicItem,
+  fetchAcademicUrls,
+  fetchBatchStudents,
+  saveAcademicItem,
+  setCurrentAcademicSession,
+  toggleAcademicItemStatus,
+} from '../../redux/slices/academicSlice';
+import { fetchStaff } from '../../redux/slices/peopleSlice';
 
 const CUSTOM_MASTER_TABS = new Set(['sessions', 'departments', 'classes', 'semesters', 'subjects']);
 const OPERATIONAL_TABS = new Set(['allocations', 'timetables', 'calendar', 'holidays']);
+const EMPTY_LIST = [];
+const ACADEMIC_URLS = [
+  '/college/academic/sessions',
+  '/college/academic/departments',
+  '/college/academic/courses',
+  '/college/academic/masters/specializations?limit=200',
+  '/college/academic/classes',
+  '/college/academic/masters/batches?limit=200',
+  '/college/academic/semesters',
+  '/college/academic/sections',
+  '/college/academic/subjects',
+  '/college/academic/masters/regulations?limit=200',
+  '/college/academic/masters/shifts?limit=200',
+  '/college/academic/masters/buildings?limit=200',
+  '/college/academic/masters/lecture-periods?limit=200',
+  '/college/academic/masters/time-slots?limit=200',
+  '/college/academic/masters/working-days?limit=200',
+  '/college/academic/masters/classrooms?limit=200',
+  '/college/academic/masters/laboratories?limit=200',
+  '/college/academic/masters/exam-types?limit=200',
+  '/college/academic/hod-candidates',
+  '/college/academic/allocations',
+  '/college/academic/timetables',
+  '/college/academic/calendar',
+  '/college/academic/holidays',
+];
 
 export default function AcademicManagementPage() {
+  const dispatch = useDispatch();
+  const byUrl = useSelector((state) => state.academics.byUrl);
+  const academicStatus = useSelector((state) => state.academics.status);
+  const actionStatus = useSelector((state) => state.academics.actionStatus);
+  const staffList = useSelector((state) => state.people.staff);
+
   const [categoryKey, setCategoryKey] = useState('ACADEMIC_STRUCTURE');
   const [tab, setTab] = useState('sessions');
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const loading = academicStatus === 'loading';
+  const busy = actionStatus === 'loading';
   const [feedback, setFeedback] = useState(null);
 
-  // Shared relational lookups across all 33 masters + operational tabs
-  const [sessions, setSessions] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [courses, setCourses] = useState([]);
-  const [specializations, setSpecializations] = useState([]);
-  const [classes, setClasses] = useState([]);
-  const [batches, setBatches] = useState([]);
-  const [semesters, setSemesters] = useState([]);
-  const [sections, setSections] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-  const [regulations, setRegulations] = useState([]);
-  const [shifts, setShifts] = useState([]);
-  const [buildings, setBuildings] = useState([]);
-  const [periods, setPeriods] = useState([]);
-  const [timeSlots, setTimeSlots] = useState([]);
-  const [workingDays, setWorkingDays] = useState([]);
-  const [classrooms, setClassrooms] = useState([]);
-  const [laboratories, setLaboratories] = useState([]);
-  const [examTypes, setExamTypes] = useState([]);
-  const [staffList, setStaffList] = useState([]);
-  const [hodCandidates, setHodCandidates] = useState([]);
-  const [allocations, setAllocations] = useState([]);
-  const [timetables, setTimetables] = useState([]);
-  const [calendar, setCalendar] = useState([]);
-  const [holidays, setHolidays] = useState([]);
+  const sessions = byUrl['/college/academic/sessions'] || EMPTY_LIST;
+  const departments = byUrl['/college/academic/departments'] || EMPTY_LIST;
+  const courses = byUrl['/college/academic/courses'] || EMPTY_LIST;
+  const specializations = byUrl['/college/academic/masters/specializations?limit=200'] || EMPTY_LIST;
+  const classes = byUrl['/college/academic/classes'] || EMPTY_LIST;
+  const batches = byUrl['/college/academic/masters/batches?limit=200'] || EMPTY_LIST;
+  const semesters = byUrl['/college/academic/semesters'] || EMPTY_LIST;
+  const sections = byUrl['/college/academic/sections'] || EMPTY_LIST;
+  const subjects = byUrl['/college/academic/subjects'] || EMPTY_LIST;
+  const regulations = byUrl['/college/academic/masters/regulations?limit=200'] || EMPTY_LIST;
+  const shifts = byUrl['/college/academic/masters/shifts?limit=200'] || EMPTY_LIST;
+  const buildings = byUrl['/college/academic/masters/buildings?limit=200'] || EMPTY_LIST;
+  const periods = byUrl['/college/academic/masters/lecture-periods?limit=200'] || EMPTY_LIST;
+  const timeSlots = byUrl['/college/academic/masters/time-slots?limit=200'] || EMPTY_LIST;
+  const workingDays = byUrl['/college/academic/masters/working-days?limit=200'] || EMPTY_LIST;
+  const classrooms = byUrl['/college/academic/masters/classrooms?limit=200'] || EMPTY_LIST;
+  const laboratories = byUrl['/college/academic/masters/laboratories?limit=200'] || EMPTY_LIST;
+  const examTypes = byUrl['/college/academic/masters/exam-types?limit=200'] || EMPTY_LIST;
+  const hodCandidates = byUrl['/college/academic/hod-candidates'] || EMPTY_LIST;
+  const allocations = byUrl['/college/academic/allocations'] || EMPTY_LIST;
+  const timetables = byUrl['/college/academic/timetables'] || EMPTY_LIST;
+  const calendar = byUrl['/college/academic/calendar'] || EMPTY_LIST;
+  const holidays = byUrl['/college/academic/holidays'] || EMPTY_LIST;
 
   // Filters for core custom tabs
   const [search, setSearch] = useState('');
@@ -59,67 +98,15 @@ export default function AcademicManagementPage() {
   const [batchStudentsModal, setBatchStudentsModal] = useState(null);
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
     try {
-      const safeGet = (url) => apiClient.get(url).then((r) => r.data.data || []).catch(() => []);
-      const [
-        s, d, c, sp, cl, bt, sem, sec, sub, reg, sh, bld, lp, ts, wd, cr, lb, et, st, hods, al, tt, cal, hol,
-      ] = await Promise.all([
-        safeGet('/college/academic/sessions'),
-        safeGet('/college/academic/departments'),
-        safeGet('/college/academic/courses'),
-        safeGet('/college/academic/masters/specializations?limit=200'),
-        safeGet('/college/academic/classes'),
-        safeGet('/college/academic/masters/batches?limit=200'),
-        safeGet('/college/academic/semesters'),
-        safeGet('/college/academic/sections'),
-        safeGet('/college/academic/subjects'),
-        safeGet('/college/academic/masters/regulations?limit=200'),
-        safeGet('/college/academic/masters/shifts?limit=200'),
-        safeGet('/college/academic/masters/buildings?limit=200'),
-        safeGet('/college/academic/masters/lecture-periods?limit=200'),
-        safeGet('/college/academic/masters/time-slots?limit=200'),
-        safeGet('/college/academic/masters/working-days?limit=200'),
-        safeGet('/college/academic/masters/classrooms?limit=200'),
-        safeGet('/college/academic/masters/laboratories?limit=200'),
-        safeGet('/college/academic/masters/exam-types?limit=200'),
-        safeGet('/college/staff'),
-        safeGet('/college/academic/hod-candidates'),
-        safeGet('/college/academic/allocations'),
-        safeGet('/college/academic/timetables'),
-        safeGet('/college/academic/calendar'),
-        safeGet('/college/academic/holidays'),
+      await Promise.all([
+        dispatch(fetchAcademicUrls(ACADEMIC_URLS)).unwrap(),
+        dispatch(fetchStaff()).catch(() => []),
       ]);
-      setSessions(s);
-      setDepartments(d);
-      setCourses(c);
-      setSpecializations(sp);
-      setClasses(cl);
-      setBatches(bt);
-      setSemesters(sem);
-      setSections(sec);
-      setSubjects(sub);
-      setRegulations(reg);
-      setShifts(sh);
-      setBuildings(bld);
-      setPeriods(lp);
-      setTimeSlots(ts);
-      setWorkingDays(wd);
-      setClassrooms(cr);
-      setLaboratories(lb);
-      setExamTypes(et);
-      setStaffList(st);
-      setHodCandidates(hods);
-      setAllocations(al);
-      setTimetables(tt);
-      setCalendar(cal);
-      setHolidays(hol);
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to load academic records.' });
-    } finally {
-      setLoading(false);
+    } catch (errMsg) {
+      setFeedback({ type: 'error', text: errMsg || 'Failed to load academic records.' });
     }
-  }, []);
+  }, [dispatch]);
 
   useEffect(() => {
     loadAll();
@@ -163,10 +150,10 @@ export default function AcademicManagementPage() {
   const openBatchStudents = async (batch) => {
     setFeedback(null);
     try {
-      const res = await apiClient.get(`/college/academic/batches/${batch.BatchId}/students`);
-      setBatchStudentsModal(res.data.data);
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to load batch students' });
+      const data = await dispatch(fetchBatchStudents(batch.BatchId)).unwrap();
+      setBatchStudentsModal(data);
+    } catch (errMsg) {
+      setFeedback({ type: 'error', text: errMsg || 'Failed to load batch students' });
     }
   };
 
@@ -261,83 +248,64 @@ export default function AcademicManagementPage() {
 
   const saveMaster = async (e) => {
     e.preventDefault();
-    setBusy(true);
     setFeedback(null);
     try {
       const payload = buildPayload();
-      if (editingId) {
-        const res = await apiClient.put(`/college/academic/${tab}/${editingId}`, payload);
-        setFeedback({ type: 'success', text: res.data.message || 'Updated successfully' });
-      } else {
-        const res = await apiClient.post(`/college/academic/${tab}`, payload);
-        setFeedback({ type: 'success', text: res.data.message || 'Created successfully' });
-      }
+      const res = await dispatch(saveAcademicItem({ tab, editingId, payload })).unwrap();
+      setFeedback({
+        type: 'success',
+        text: res.message || (editingId ? 'Updated successfully' : 'Created successfully'),
+      });
       setModalOpen(false);
       await loadAll();
-    } catch (err) {
-      const details = err.response?.data?.details;
-      const detailMsg = details ? Object.values(details).flat().join('; ') : '';
-      setFeedback({ type: 'error', text: detailMsg || err.response?.data?.message || 'Save failed' });
-    } finally {
-      setBusy(false);
+    } catch (errMsg) {
+      setFeedback({ type: 'error', text: errMsg || 'Save failed' });
     }
   };
 
   const toggleStatus = async (endpoint, id, currentActive) => {
-    setBusy(true);
     setFeedback(null);
     try {
-      const res = await apiClient.patch(`/college/academic/${endpoint}/${id}/status`, { isActive: !currentActive });
-      setFeedback({ type: 'success', text: res.data.message });
+      const res = await dispatch(toggleAcademicItemStatus({ endpoint, id, isActive: !currentActive })).unwrap();
+      setFeedback({ type: 'success', text: res.message });
       await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.response?.data?.message || 'Status update failed' });
-    } finally {
-      setBusy(false);
+    } catch (errMsg) {
+      setFeedback({ type: 'error', text: errMsg || 'Status update failed' });
     }
   };
 
   const setAsCurrentSession = async (sessionId) => {
-    setBusy(true);
     setFeedback(null);
     try {
-      const res = await apiClient.patch(`/college/academic/sessions/${sessionId}/current`);
-      setFeedback({ type: 'success', text: res.data.message });
+      const res = await dispatch(setCurrentAcademicSession(sessionId)).unwrap();
+      setFeedback({ type: 'success', text: res.message });
       await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.response?.data?.message || 'Could not update current session' });
-    } finally {
-      setBusy(false);
+    } catch (errMsg) {
+      setFeedback({ type: 'error', text: errMsg || 'Could not update current session' });
     }
   };
 
   const safeDelete = async (endpoint, id) => {
-    setBusy(true);
     setFeedback(null);
     try {
-      const res = await apiClient.delete(`/college/academic/${endpoint}/${id}`);
-      setFeedback({ type: 'success', text: res.data.message });
+      const res = await dispatch(deleteAcademicItem({ endpoint, id })).unwrap();
+      setFeedback({ type: 'success', text: res.message });
       await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.response?.data?.message || 'Delete blocked: record is referenced' });
-    } finally {
-      setBusy(false);
+    } catch (errMsg) {
+      setFeedback({ type: 'error', text: errMsg || 'Delete blocked: record is referenced' });
     }
   };
 
   const createExtra = async (e) => {
     e.preventDefault();
-    setBusy(true);
     setFeedback(null);
     try {
-      await apiClient.post(`/college/academic/${tab}`, extraForm);
+      await dispatch(saveAcademicItem({ tab, editingId: null, payload: extraForm })).unwrap();
       setExtraForm({});
       setFeedback({ type: 'success', text: 'Record added successfully' });
       await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to add record' });
-    } finally {
-      setBusy(false);
+    } catch (errMsg) {
+      setFeedback({ type: 'error', text: errMsg || 'Failed to add record' });
     }
   };
 

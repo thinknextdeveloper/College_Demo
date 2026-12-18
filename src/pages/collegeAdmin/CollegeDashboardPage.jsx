@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { ClipboardList, FileText, GraduationCap, PhoneIncoming, UserCheck, Users } from 'lucide-react';
-import apiClient from '../../services/apiClient';
 import { DataTable, StatCard } from '../../components/common/UIPrimitives';
+import { fetchCollegeDashboard } from '../../redux/slices/collegeDashboardSlice';
 
 export default function CollegeDashboardPage() {
-  const [data, setData] = useState(null);
+  const dispatch = useDispatch();
+  const { data, status, error } = useSelector((state) => state.collegeDashboard);
 
   useEffect(() => {
-    apiClient.get('/college/dashboard').then((res) => setData(res.data.data));
-  }, []);
+    dispatch(fetchCollegeDashboard());
+  }, [dispatch]);
 
   const m = data?.metrics || {};
   return (
@@ -17,6 +19,14 @@ export default function CollegeDashboardPage() {
         <h2 className="text-xl font-bold text-slate-900">College Dashboard</h2>
         <p className="text-sm text-slate-500">Live overview of students, staff, admissions, attendance & exams</p>
       </div>
+      {status === 'loading' && !data && (
+        <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs text-slate-500">
+          Loading dashboard metrics...
+        </div>
+      )}
+      {error && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-700">{error}</div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard title="Total Students" value={m.TotalStudents} icon={Users} />

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import {
   AlertTriangle,
   Check,
@@ -14,8 +15,20 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import apiClient from '../../services/apiClient';
 import { Modal, StatCard, StatusBadge } from '../../components/common/UIPrimitives';
+import { fetchAcademicUrls } from '../../redux/slices/academicSlice';
+import {
+  auditStudentExport,
+  clearPreviewResult,
+  clearResultReport,
+  executeStudentBulkOp,
+  exportStudentCredentialsExcel,
+  fetchStudentLoginBatches,
+  fetchStudentLogins,
+  previewStudentBulkOp,
+} from '../../redux/slices/studentLoginSlice';
+
+const EMPTY_LIST = [];
 
 const INITIAL_FILTERS = {
   sessionId: '',
@@ -38,87 +51,88 @@ function escapeCsvCell(val) {
 }
 
 export default function StudentLoginManagementPage() {
+  const dispatch = useDispatch();
+  const {
+    rows: students,
+    total,
+    batches,
+    previewResult: previewModal,
+    resultReport,
+    status: listStatus,
+    actionStatus,
+  } = useSelector((state) => state.studentLogins);
+  const byUrl = useSelector((state) => state.academics.byUrl);
+
   const [filters, setFilters] = useState(INITIAL_FILTERS);
-  const [students, setStudents] = useState([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const limit = 50;
 
-  const [masters, setMasters] = useState({
-    sessions: [],
-    batches: [],
-    batchRecords: [],
-    courses: [],
-    departments: [],
-    classes: [],
-    semesters: [],
-    sections: [],
-  });
+  const masters = useMemo(
+    () => ({
+      sessions: byUrl['/college/academic/sessions'] || EMPTY_LIST,
+      batches: batches || EMPTY_LIST,
+      batchRecords: byUrl['/college/academic/masters/batches?limit=200'] || EMPTY_LIST,
+      courses: byUrl['/college/academic/courses'] || EMPTY_LIST,
+      departments: byUrl['/college/academic/departments'] || EMPTY_LIST,
+      classes: byUrl['/college/academic/classes'] || EMPTY_LIST,
+      semesters: byUrl['/college/academic/semesters'] || EMPTY_LIST,
+      sections: byUrl['/college/academic/sections'] || EMPTY_LIST,
+    }),
+    [byUrl, batches]
+  );
 
   const [selectedIds, setSelectedIds] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const loading = listStatus === 'loading';
   const [banner, setBanner] = useState(null);
 
   // Preview & Confirmation State
-  const [previewModal, setPreviewModal] = useState(null);
   const [sendEmails, setSendEmails] = useState(true);
-  const [runningBulk, setRunningBulk] = useState(false);
+  const runningBulk = actionStatus === 'loading';
   const [progressPct, setProgressPct] = useState(0);
 
   // One-time Credentials Report State (explicitly cleared on unmount / navigation)
-  const [resultReport, setResultReport] = useState(null);
   const [copiedKey, setCopiedKey] = useState(null);
 
   useEffect(() => {
     return () => {
       // Clear sensitive one-time temporary passwords from memory when leaving screen
-      setResultReport(null);
+      dispatch(clearResultReport());
+      dispatch(clearPreviewResult());
     };
-  }, []);
+  }, [dispatch]);
 
   const loadMasters = useCallback(async () => {
-    const [sesRes, batchRes, batchMasterRes, crsRes, deptRes, clsRes, semRes, secRes] = await Promise.all([
-      apiClient.get('/college/academic/sessions'),
-      apiClient.get('/college/student-logins/batches'),
-      apiClient.get('/college/academic/masters/batches?limit=200').catch(() => ({ data: { data: [] } })),
-      apiClient.get('/college/academic/courses'),
-      apiClient.get('/college/academic/departments'),
-      apiClient.get('/college/academic/classes'),
-      apiClient.get('/college/academic/semesters'),
-      apiClient.get('/college/academic/sections'),
+    await Promise.all([
+      dispatch(
+        fetchAcademicUrls([
+          '/college/academic/sessions',
+          '/college/academic/masters/batches?limit=200',
+          '/college/academic/courses',
+          '/college/academic/departments',
+          '/college/academic/classes',
+          '/college/academic/semesters',
+          '/college/academic/sections',
+        ])
+      ),
+      dispatch(fetchStudentLoginBatches()),
     ]);
-    setMasters({
-      sessions: sesRes.data.data || [],
-      batches: batchRes.data.data || [],
-      batchRecords: batchMasterRes.data.data || [],
-      courses: crsRes.data.data || [],
-      departments: deptRes.data.data || [],
-      classes: clsRes.data.data || [],
-      semesters: semRes.data.data || [],
-      sections: secRes.data.data || [],
-    });
-  }, []);
+  }, [dispatch]);
 
   const loadStudents = useCallback(async (pageOverride = page) => {
-    setLoading(true);
     try {
       const params = { page: pageOverride, limit };
       Object.entries(filters).forEach(([k, v]) => {
         if (v !== '' && v !== null && v !== undefined) params[k] = v;
       });
-      const res = await apiClient.get('/college/student-logins', { params });
-      setStudents(res.data.data || []);
-      setTotal(res.data.meta?.pagination?.total || 0);
+      await dispatch(fetchStudentLogins(params)).unwrap();
       setSelectedIds([]);
-    } catch (err) {
-      setBanner({ type: 'error', text: err.response?.data?.message || 'Failed to load students' });
-    } finally {
-      setLoading(false);
+    } catch (errMsg) {
+      setBanner({ type: 'error', text: errMsg || 'Failed to load students' });
     }
-  }, [filters, page]);
+  }, [dispatch, filters, page]);
 
   useEffect(() => {
-    loadMasters().catch(() => {});
+    loadMasters().catch(() => { });
   }, [loadMasters]);
 
   useEffect(() => {
@@ -150,25 +164,21 @@ export default function StudentLoginManagementPage() {
     setBanner(null);
     const ids = overrideStudentIds || selectedIds;
     try {
-      const res = await apiClient.post('/college/student-logins/preview', {
-        mode,
-        operationType,
-        filters,
-        studentIds: ids,
-      });
-      setPreviewModal({
-        ...res.data.data,
-        studentIds: ids,
-        filtersSnapshot: { ...filters },
-      });
-    } catch (err) {
-      setBanner({ type: 'error', text: err.response?.data?.message || 'Cannot preview this action with current selection/filters.' });
+      await dispatch(
+        previewStudentBulkOp({
+          mode,
+          operationType,
+          filters,
+          studentIds: ids,
+        })
+      ).unwrap();
+    } catch (errMsg) {
+      setBanner({ type: 'error', text: errMsg || 'Cannot preview this action with current selection/filters.' });
     }
   };
 
   const executeConfirmedAction = async () => {
     if (!previewModal) return;
-    setRunningBulk(true);
     setProgressPct(25);
     setBanner(null);
 
@@ -177,30 +187,24 @@ export default function StudentLoginManagementPage() {
     }, 250);
 
     try {
-      const endpoint =
-        previewModal.operationType === 'RESET_PASSWORD'
-          ? '/college/student-logins/bulk-reset'
-          : '/college/student-logins/bulk-generate';
-
-      const res = await apiClient.post(endpoint, {
-        mode: previewModal.mode,
-        filters: previewModal.filtersSnapshot,
-        studentIds: previewModal.studentIds,
-        sendEmails,
-      });
+      const { message } = await dispatch(
+        executeStudentBulkOp({
+          operationType: previewModal.operationType,
+          mode: previewModal.mode,
+          filters: previewModal.filtersSnapshot,
+          studentIds: previewModal.studentIds,
+          sendEmails,
+        })
+      ).unwrap();
 
       clearInterval(timer);
       setProgressPct(100);
-      setPreviewModal(null);
-      setResultReport(res.data.data);
-      setBanner({ type: 'success', text: res.data.message });
+      setBanner({ type: 'success', text: message });
       await loadStudents(page);
       await loadMasters();
-    } catch (err) {
+    } catch (errMsg) {
       clearInterval(timer);
-      setBanner({ type: 'error', text: err.response?.data?.message || 'Bulk operation failed' });
-    } finally {
-      setRunningBulk(false);
+      setBanner({ type: 'error', text: errMsg || 'Bulk operation failed' });
     }
   };
 
@@ -218,11 +222,13 @@ export default function StudentLoginManagementPage() {
   const handleDownloadCsv = async () => {
     if (!resultReport?.credentialsReport?.length) return;
     const rows = resultReport.credentialsReport;
-    await apiClient.post('/college/student-logins/export-audit', {
-      format: 'CSV',
-      count: rows.length,
-      operationType: resultReport.operationType,
-    });
+    await dispatch(
+      auditStudentExport({
+        format: 'CSV',
+        count: rows.length,
+        operationType: resultReport.operationType,
+      })
+    ).unwrap();
 
     const headers = ['Student Name', 'Admission Number', 'Roll Number', 'College Code', 'Username', 'Temporary Password', 'Status', 'Email Status'];
     const csvLines = [
@@ -244,29 +250,28 @@ export default function StudentLoginManagementPage() {
 
   const handleDownloadExcel = async () => {
     if (!resultReport?.credentialsReport?.length) return;
-    const res = await apiClient.post(
-      '/college/student-logins/export-excel',
-      {
+    const { objectUrl } = await dispatch(
+      exportStudentCredentialsExcel({
         rows: resultReport.credentialsReport,
         operationType: resultReport.operationType,
-      },
-      { responseType: 'blob' }
-    );
-    const url = URL.createObjectURL(res.data);
+      })
+    ).unwrap();
     const a = document.createElement('a');
-    a.href = url;
+    a.href = objectUrl;
     a.download = `student-credentials-${resultReport.collegeCode || 'report'}.xlsx`;
     a.click();
-    URL.revokeObjectURL(url);
+    URL.revokeObjectURL(objectUrl);
   };
 
   const handlePrintCredentials = async () => {
     if (!resultReport?.credentialsReport?.length) return;
-    await apiClient.post('/college/student-logins/export-audit', {
-      format: 'PRINT',
-      count: resultReport.credentialsReport.length,
-      operationType: resultReport.operationType,
-    });
+    await dispatch(
+      auditStudentExport({
+        format: 'PRINT',
+        count: resultReport.credentialsReport.length,
+        operationType: resultReport.operationType,
+      })
+    ).unwrap();
     const win = window.open('', '_blank', 'width=960,height=720');
     if (!win) {
       window.print();
@@ -334,11 +339,10 @@ export default function StudentLoginManagementPage() {
 
       {banner && (
         <div
-          className={`flex items-center justify-between rounded-lg border px-4 py-3 text-xs ${
-            banner.type === 'error'
+          className={`flex items-center justify-between rounded-lg border px-4 py-3 text-xs ${banner.type === 'error'
               ? 'border-rose-200 bg-rose-50 text-rose-800'
               : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-          }`}
+            }`}
         >
           <span>{banner.text}</span>
           <button onClick={() => setBanner(null)} className="font-semibold underline">Dismiss</button>

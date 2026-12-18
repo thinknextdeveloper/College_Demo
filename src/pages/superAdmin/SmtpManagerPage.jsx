@@ -1,7 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { CheckCircle2, Eye, EyeOff, KeyRound, Mail, Play, Plus, Send, ShieldAlert } from 'lucide-react';
-import apiClient from '../../services/apiClient';
 import { DataTable, Modal, StatusBadge } from '../../components/common/UIPrimitives';
+import {
+  fetchSmtpAll,
+  saveSmtpConfig,
+  sendSmtpTestEmail,
+  setDefaultSmtpConfig,
+  testSmtpConnection,
+  toggleSmtpConfigStatus,
+} from '../../redux/slices/superAdminSlice';
 
 const INITIAL_GMAIL_FORM = {
   configName: 'erp_demo',
@@ -19,8 +27,8 @@ const INITIAL_GMAIL_FORM = {
 };
 
 export default function SmtpManagerPage() {
-  const [configs, setConfigs] = useState([]);
-  const [emailLogs, setEmailLogs] = useState([]);
+  const dispatch = useDispatch();
+  const { smtpConfigs: configs, emailLogs, actionStatus } = useSelector((state) => state.superAdmin);
   const [editingId, setEditingId] = useState(null);
   const [openForm, setOpenForm] = useState(false);
   const [form, setForm] = useState(INITIAL_GMAIL_FORM);
@@ -29,20 +37,13 @@ export default function SmtpManagerPage() {
   const [testEmailModal, setTestEmailModal] = useState(null);
   const [recipientEmail, setRecipientEmail] = useState('');
   const [confirmSend, setConfirmSend] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const busy = actionStatus === 'loading';
 
-  const loadAll = async () => {
-    const [cfgRes, logsRes] = await Promise.all([
-      apiClient.get('/super-admin/smtp-configs'),
-      apiClient.get('/super-admin/email-logs'),
-    ]);
-    setConfigs(cfgRes.data.data || []);
-    setEmailLogs(logsRes.data.data || []);
-  };
+  const loadAll = useCallback(() => dispatch(fetchSmtpAll()), [dispatch]);
 
   useEffect(() => {
     loadAll();
-  }, []);
+  }, [loadAll]);
 
   const openCreateModal = () => {
     setEditingId(null);
@@ -88,7 +89,6 @@ export default function SmtpManagerPage() {
 
   const saveConfig = async (e) => {
     e.preventDefault();
-    setBusy(true);
     setFeedback(null);
     try {
       const payload = {
@@ -96,46 +96,40 @@ export default function SmtpManagerPage() {
         fromEmail: form.fromEmail || form.username,
         port: Number(form.port),
       };
-      if (editingId) {
-        await apiClient.put(`/super-admin/smtp-configs/${editingId}`, payload);
-        setFeedback({ type: 'success', text: `SMTP configuration "${form.configName}" updated and encrypted securely.` });
-      } else {
-        await apiClient.post('/super-admin/smtp-configs', payload);
-        setFeedback({ type: 'success', text: `SMTP configuration "${form.configName}" created and encrypted securely.` });
-      }
+      await dispatch(saveSmtpConfig({ editingId, payload })).unwrap();
+      setFeedback({
+        type: 'success',
+        text: `SMTP configuration "${form.configName}" ${editingId ? 'updated' : 'created'} and encrypted securely.`,
+      });
       setOpenForm(false);
       await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to save SMTP configuration.' });
-    } finally {
-      setBusy(false);
+    } catch (errMsg) {
+      setFeedback({ type: 'error', text: errMsg || 'Failed to save SMTP configuration.' });
     }
   };
 
   const setDefault = async (cfg) => {
-    await apiClient.patch(`/super-admin/smtp-configs/${cfg.SmtpConfigId}/default`);
+    await dispatch(setDefaultSmtpConfig(cfg.SmtpConfigId)).unwrap();
     await loadAll();
   };
 
   const toggleEnabled = async (cfg) => {
     try {
-      await apiClient.patch(`/super-admin/smtp-configs/${cfg.SmtpConfigId}/status`, { isEnabled: !cfg.IsEnabled });
+      await dispatch(toggleSmtpConfigStatus({ smtpConfigId: cfg.SmtpConfigId, isEnabled: !cfg.IsEnabled })).unwrap();
       await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.response?.data?.message || 'Could not update SMTP status.' });
+    } catch (errMsg) {
+      setFeedback({ type: 'error', text: errMsg || 'Could not update SMTP status.' });
     }
   };
 
   const testConnection = async (cfg) => {
-    setBusy(true);
     setFeedback(null);
     try {
-      const res = await apiClient.post(`/super-admin/smtp-configs/${cfg.SmtpConfigId}/test-connection`);
-      setFeedback({ type: 'success', text: res.data.message });
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.response?.data?.message || 'SMTP connection verification failed.' });
+      const res = await dispatch(testSmtpConnection(cfg.SmtpConfigId)).unwrap();
+      setFeedback({ type: 'success', text: res.message });
+    } catch (errMsg) {
+      setFeedback({ type: 'error', text: errMsg || 'SMTP connection verification failed.' });
     } finally {
-      setBusy(false);
       await loadAll();
     }
   };
@@ -143,22 +137,25 @@ export default function SmtpManagerPage() {
   const handleSendTestEmail = async (e) => {
     e.preventDefault();
     if (!testEmailModal) return;
-    setBusy(true);
     setFeedback(null);
     try {
-      const res = await apiClient.post(`/super-admin/smtp-configs/${testEmailModal.SmtpConfigId}/send-test`, {
-        recipientEmail: recipientEmail.trim(),
-        subject: 'Multi-College ERP - SMTP Test Email',
-        confirmSend,
-      });
-      setFeedback({ type: 'success', text: res.data.message });
+      const res = await dispatch(
+        sendSmtpTestEmail({
+          smtpConfigId: testEmailModal.SmtpConfigId,
+          payload: {
+            recipientEmail: recipientEmail.trim(),
+            subject: 'Multi-College ERP - SMTP Test Email',
+            confirmSend,
+          },
+        })
+      ).unwrap();
+      setFeedback({ type: 'success', text: res.message });
       setTestEmailModal(null);
       setRecipientEmail('');
       setConfirmSend(false);
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to send test email.' });
+    } catch (errMsg) {
+      setFeedback({ type: 'error', text: errMsg || 'Failed to send test email.' });
     } finally {
-      setBusy(false);
       await loadAll();
     }
   };
