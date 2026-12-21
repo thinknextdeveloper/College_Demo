@@ -13,9 +13,10 @@ import StudentLayout from '../layouts/StudentLayout';
 import {
   SuperAdminDashboardPage,
   CollegesPage,
-  GlobalUsersPage,
   SuperAdminOpsPage,
 } from '../pages/superAdmin/SuperAdminPages';
+import GlobalUsersPage from '../pages/superAdmin/GlobalUsersPage';
+import SuperAdminReportsPage from '../pages/superAdmin/SuperAdminReportsPage';
 import SmtpManagerPage from '../pages/superAdmin/SmtpManagerPage';
 import CollegeDashboardPage from '../pages/collegeAdmin/CollegeDashboardPage';
 import { EnquiriesPage, RegistrationsPage, AdmissionsPage } from '../pages/collegeAdmin/AdmissionWorkflowPages';
@@ -61,7 +62,7 @@ export default function AppRoutes() {
         <Route path="colleges" element={<CollegesPage />} />
         <Route path="users" element={<GlobalUsersPage />} />
         <Route path="modules" element={<CollegesPage />} />
-        <Route path="reports" element={<SuperAdminDashboardPage />} />
+        <Route path="reports" element={<SuperAdminReportsPage />} />
         <Route path="activity-logs" element={<SuperAdminOpsPage mode="activityLogs" />} />
         <Route path="login-history" element={<SuperAdminOpsPage mode="loginHistory" />} />
         <Route path="smtp-manager" element={<SmtpManagerPage />} />

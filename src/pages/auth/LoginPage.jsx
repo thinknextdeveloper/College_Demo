@@ -17,7 +17,7 @@ const PORTALS = [
     needsCollegeCode: false,
   },
   {
-    key: 'admin',
+    key: 'COLLEGE_ADMIN',
     title: 'College Admin Login',
     description:
       'For college administrators. Sign in with your college code to manage your campus workspace.',
@@ -26,7 +26,7 @@ const PORTALS = [
     needsCollegeCode: true,
   },
   {
-    key: 'student',
+    key: 'STUDENT',
     title: 'Student Login',
     description:
       'Sign in with your college code and UID to access your student services and account.',
@@ -153,7 +153,7 @@ export default function LoginPage() {
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
-              {portal.key === 'student' ? 'Username / UID' : 'Username'}
+              {portal.key === 'STUDENT' ? 'Username / UID' : 'Username'}
             </label>
             <input
               className="input-field"

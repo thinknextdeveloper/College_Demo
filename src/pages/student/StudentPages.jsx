@@ -104,11 +104,10 @@ export function MyAssignmentsPage() {
 
       {feedbackBanner && !activeAssignment && (
         <div
-          className={`flex items-center justify-between rounded-lg border px-4 py-3 text-xs ${
-            feedbackBanner.type === 'error'
+          className={`flex items-center justify-between rounded-lg border px-4 py-3 text-xs ${feedbackBanner.type === 'error'
               ? 'border-rose-200 bg-rose-50 text-rose-800'
               : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-          }`}
+            }`}
         >
           <span>{feedbackBanner.text}</span>
           <button onClick={() => setFeedbackBanner(null)} className="underline">Dismiss</button>
@@ -129,9 +128,8 @@ export function MyAssignmentsPage() {
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                statusFilter === st ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium ${statusFilter === st ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
             >
               {st === 'ALL' ? 'All' : st}
             </button>
@@ -228,9 +226,8 @@ export function MyAssignmentsPage() {
           <div className="space-y-4 text-xs">
             {feedbackBanner && (
               <div
-                className={`rounded border px-3 py-2 ${
-                  feedbackBanner.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                }`}
+                className={`rounded border px-3 py-2 ${feedbackBanner.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  }`}
               >
                 {feedbackBanner.text}
               </div>
@@ -389,17 +386,48 @@ export function StudentDashboardPage() {
         />
       </div>
 
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="space-y-3">
+          <h3 className="text-sm font-semibold text-slate-800">My Exam Marks</h3>
+          <DataTable
+            keyField="ExamMarkId"
+            rows={data?.marks || []}
+            emptyMessage="No published results yet."
+            columns={[
+              { key: 'ExamName', header: 'Exam' },
+              { key: 'SubjectName', header: 'Subject' },
+              { key: 'MaxMarks', header: 'Max' },
+              { key: 'MarksObtained', header: 'Obtained' },
+              { key: 'Grade', header: 'Grade' },
+            ]}
+          />
+        </div>
+        <div className="space-y-3">
+          <h3 className="text-sm font-semibold text-slate-800">My Timetable</h3>
+          <DataTable
+            keyField="TimetableId"
+            rows={(data?.timetable || []).slice(0, 10)}
+            emptyMessage="No timetable scheduled yet."
+            columns={[
+              { key: 'DayOfWeek', header: 'Day' },
+              { key: 'StartTime', header: 'Time', render: (r) => `${r.StartTime || '-'} - ${r.EndTime || '-'}` },
+              { key: 'SubjectName', header: 'Subject' },
+              { key: 'RoomNo', header: 'Room' },
+            ]}
+          />
+        </div>
+      </div>
+
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-slate-800">My Exam Marks</h3>
+        <h3 className="text-sm font-semibold text-slate-800">Announcements</h3>
         <DataTable
-          keyField="ExamMarkId"
-          rows={data?.marks || []}
+          keyField="NoticeId"
+          rows={(data?.notices || []).slice(0, 5)}
+          emptyMessage="No announcements available."
           columns={[
-            { key: 'ExamName', header: 'Exam' },
-            { key: 'SubjectName', header: 'Subject' },
-            { key: 'MaxMarks', header: 'Max' },
-            { key: 'MarksObtained', header: 'Obtained' },
-            { key: 'Grade', header: 'Grade' },
+            { key: 'Title', header: 'Title' },
+            { key: 'Content', header: 'Message', render: (r) => <span className="line-clamp-2 max-w-md text-xs">{r.Content}</span> },
+            { key: 'PublishDate', header: 'Date', render: (r) => String(r.PublishDate).slice(0, 10) },
           ]}
         />
       </div>

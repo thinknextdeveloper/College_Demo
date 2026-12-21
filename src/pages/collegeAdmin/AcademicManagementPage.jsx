@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { CheckCircle2, Edit3, Plus, Search, Star, Trash2, Users } from 'lucide-react';
+import { CheckCircle2, Download, Edit3, Plus, Search, Star, Trash2, Upload, Users } from 'lucide-react';
+import apiClient from '../../services/apiClient';
 import { DataTable, Modal, StatusBadge } from '../../components/common/UIPrimitives';
 import MasterCrudPanel from '../../components/academics/MasterCrudPanel';
 import { MASTER_CATEGORIES, MASTER_DEFS } from '../../config/academicMastersUi.config';
@@ -96,6 +97,47 @@ export default function AcademicManagementPage() {
 
   // Batch Student List modal
   const [batchStudentsModal, setBatchStudentsModal] = useState(null);
+  const [importingExcel, setImportingExcel] = useState(false);
+
+  const exportableTabs = new Set(['sessions', 'departments', 'courses', 'classes', 'semesters', 'sections', 'subjects']);
+  const importableTabs = new Set(['departments', 'courses', 'subjects']);
+
+  const handleExportAcademicExcel = async () => {
+    setFeedback(null);
+    try {
+      const res = await apiClient.get(`/college/academic/export-excel/${tab}`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `academic-${tab}.xlsx`;
+      a.click();
+      window.URL.revokeObjectURL(url);
+      setFeedback({ type: 'success', text: `Exported ${tab} to Excel successfully.` });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.message || `Failed to export ${tab}.` });
+    }
+  };
+
+  const handleImportAcademicExcel = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingExcel(true);
+    setFeedback(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await apiClient.post(`/college/academic/bulk-import/${tab}`, fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setFeedback({ type: 'success', text: res.data.message || 'Excel import completed.' });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.response?.data?.message || `Failed to import ${tab}.` });
+    } finally {
+      setImportingExcel(false);
+    }
+  };
 
   const loadAll = useCallback(async () => {
     try {
@@ -363,11 +405,24 @@ export default function AcademicManagementPage() {
             Complete 33-master academic setup grouped into 5 structured categories: Structure, Faculty & Staff, Students, Timetable & Infrastructure, and Examinations.
           </p>
         </div>
-        {isCustomMaster && (
-          <button onClick={openCreateModal} className="btn-primary text-xs">
-            <Plus className="h-4 w-4" /> Add {activeCategory.items.find((i) => i.key === tab)?.label}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {exportableTabs.has(tab) && (
+            <button type="button" onClick={handleExportAcademicExcel} className="btn-secondary text-xs">
+              <Download className="h-3.5 w-3.5" /> Export Excel
+            </button>
+          )}
+          {importableTabs.has(tab) && (
+            <label className="btn-secondary cursor-pointer text-xs">
+              <Upload className="h-3.5 w-3.5" /> {importingExcel ? 'Importing...' : 'Import Excel'}
+              <input type="file" accept=".xlsx,.xls" className="hidden" disabled={importingExcel} onChange={handleImportAcademicExcel} />
+            </label>
+          )}
+          {isCustomMaster && (
+            <button onClick={openCreateModal} className="btn-primary text-xs">
+              <Plus className="h-4 w-4" /> Add {activeCategory.items.find((i) => i.key === tab)?.label}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Category Pills */}
@@ -378,8 +433,8 @@ export default function AcademicManagementPage() {
             type="button"
             onClick={() => switchCategory(cat)}
             className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${categoryKey === cat.key
-                ? 'bg-slate-900 text-white shadow-sm'
-                : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'
               }`}
           >
             {cat.label}

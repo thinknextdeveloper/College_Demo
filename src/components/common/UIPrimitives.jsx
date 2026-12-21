@@ -95,11 +95,11 @@ export function DataTable({ columns, rows = [], emptyMessage = 'No records found
   );
 }
 
-export function Modal({ open, title, onClose, children }) {
+export function Modal({ open, title, onClose, children, maxWidth = 'max-w-2xl' }) {
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="card max-h-[90vh] w-full max-w-2xl overflow-y-auto p-6">
+      <div className={`card max-h-[90vh] w-full ${maxWidth} overflow-y-auto p-6`}>
         <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
           <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
           <button onClick={onClose} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100">

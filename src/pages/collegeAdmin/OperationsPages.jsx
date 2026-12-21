@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import apiClient from '../../services/apiClient';
 import { DataTable, Modal, StatusBadge } from '../../components/common/UIPrimitives';
 import { fetchAcademicUrls } from '../../redux/slices/academicSlice';
 import { fetchStudents } from '../../redux/slices/peopleSlice';
@@ -50,7 +51,7 @@ export function AttendancePage() {
         (list || []).forEach((s) => { init[s.StudentId] = 'PRESENT'; });
         setStatuses(init);
       })
-      .catch(() => {});
+      .catch(() => { });
   };
   useEffect(() => { load(); }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -595,56 +596,257 @@ export function CommunicationPage() {
 
 export function ReportsPage() {
   const dispatch = useDispatch();
-  const report = useSelector((state) => state.operations.report);
   const byUrl = useSelector((state) => state.academics.byUrl);
+  const departments = byUrl['/college/academic/departments'] || EMPTY_LIST;
+  const courses = byUrl['/college/academic/courses'] || EMPTY_LIST;
+  const classes = byUrl['/college/academic/classes'] || EMPTY_LIST;
+  const sessions = byUrl['/college/academic/sessions'] || EMPTY_LIST;
+  const semesters = byUrl['/college/academic/semesters'] || EMPTY_LIST;
   const batches = byUrl['/college/academic/masters/batches?limit=200'] || EMPTY_LIST;
+
+  const [tab, setTab] = useState('reports'); // 'reports' | 'audit'
   const [type, setType] = useState('students');
-  const [batchId, setBatchId] = useState('');
+  const [filters, setFilters] = useState({
+    departmentId: '', courseId: '', classId: '', sessionId: '', semesterId: '', batchId: '', fromDate: '', toDate: '', search: '',
+  });
+  const [report, setReport] = useState({ title: '', columns: [], rows: [], meta: null });
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState('');
+
+  // College-isolated Audit Logs state
+  const [auditTab, setAuditTab] = useState('activity'); // 'activity' | 'logins' | 'permissions'
+  const [auditFilters, setAuditFilters] = useState({ moduleCode: '', status: '', fromDate: '', toDate: '', search: '' });
+  const [auditRows, setAuditRows] = useState([]);
+  const [auditMeta, setAuditMeta] = useState(null);
+  const [auditPage, setAuditPage] = useState(1);
 
   useEffect(() => {
-    dispatch(fetchAcademicUrls(['/college/academic/masters/batches?limit=200']));
+    dispatch(fetchAcademicUrls([
+      '/college/academic/departments',
+      '/college/academic/courses',
+      '/college/academic/classes',
+      '/college/academic/sessions',
+      '/college/academic/semesters',
+      '/college/academic/masters/batches?limit=200',
+    ]));
   }, [dispatch]);
 
+  const loadReport = async (nextType = type, nextFilters = filters, nextPage = page) => {
+    setError('');
+    try {
+      const params = { page: nextPage, limit: 25 };
+      Object.entries(nextFilters).forEach(([k, v]) => { if (v) params[k] = v; });
+      const res = await apiClient.get(`/college/reports/${nextType}`, { params });
+      setReport(res.data.data || { title: '', columns: [], rows: [], meta: null });
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Failed to load report');
+    }
+  };
+
+  const loadAudit = async (nextAuditTab = auditTab, nextFilters = auditFilters, nextPage = auditPage) => {
+    setError('');
+    try {
+      const params = { page: nextPage, limit: 25 };
+      Object.entries(nextFilters).forEach(([k, v]) => { if (v) params[k] = v; });
+      const url = nextAuditTab === 'logins'
+        ? '/college/settings/login-history'
+        : nextAuditTab === 'permissions'
+          ? '/college/settings/permission-history'
+          : '/college/settings/audit-logs';
+      const res = await apiClient.get(url, { params });
+      setAuditRows(res.data.data || []);
+      setAuditMeta(res.data.meta || null);
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Failed to load audit logs');
+    }
+  };
+
   useEffect(() => {
-    dispatch(fetchReport({ type, batchId }));
-  }, [type, batchId, dispatch]);
+    if (tab === 'reports') loadReport(type, filters, page);
+  }, [tab, type, page]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (tab === 'audit') loadAudit(auditTab, auditFilters, auditPage);
+  }, [tab, auditTab, auditPage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const download = async (format) => {
-    const { objectUrl } = await dispatch(downloadReport({ type, format, batchId })).unwrap();
-    const a = document.createElement('a');
-    a.href = objectUrl;
-    a.download = `${type}-report.${format === 'excel' ? 'xlsx' : 'pdf'}`;
-    a.click();
-    URL.revokeObjectURL(objectUrl);
+    setError('');
+    try {
+      const params = { format };
+      Object.entries(filters).forEach(([k, v]) => { if (v) params[k] = v; });
+      const res = await apiClient.get(`/college/reports/${type}`, { params, responseType: 'blob' });
+      const objectUrl = window.URL.createObjectURL(new Blob([res.data]));
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = `${type}-report.${format === 'excel' ? 'xlsx' : 'pdf'}`;
+      a.click();
+      URL.revokeObjectURL(objectUrl);
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Export failed (check REPORTS.EXPORT permission)');
+    }
   };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-bold text-slate-900">Reports & Exports</h2>
-        <div className="flex flex-wrap gap-2">
-          <select className="input-field w-52" value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="enquiries">Enquiries Report</option>
-            <option value="registrations">Registrations Report</option>
-            <option value="admissions">Admissions Report</option>
-            <option value="batch_admissions">Batch-Wise Admissions Report</option>
-            <option value="students">Students Report</option>
-            <option value="batch_students">Batch-Wise Students Report</option>
-            <option value="staff">Staff Report</option>
-            <option value="attendance">Attendance Report</option>
-            <option value="subjects">Subjects & Credits Report</option>
-          </select>
-          {(type === 'batch_admissions' || type === 'batch_students') && (
-            <select className="input-field w-48" value={batchId} onChange={(e) => setBatchId(e.target.value)}>
-              <option value="">All Batches</option>
-              {batches.map((b) => <option key={b.BatchId} value={b.BatchId}>{b.BatchName} ({b.BatchCode})</option>)}
-            </select>
-          )}
-          <button onClick={() => download('excel')} className="btn-secondary">Export Excel</button>
-          <button onClick={() => download('pdf')} className="btn-primary">Export PDF</button>
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">Reports, Exports & Audit Logs</h2>
+          <p className="text-sm text-slate-500">College-scoped analytics, Excel/PDF exports, and audit history</p>
         </div>
+        {tab === 'reports' && (
+          <div className="flex gap-2">
+            <button onClick={() => download('excel')} className="btn-secondary">Export Excel</button>
+            <button onClick={() => download('pdf')} className="btn-primary">Export PDF</button>
+          </div>
+        )}
       </div>
-      <DataTable rows={report.rows || []} columns={(report.columns || []).map((c) => ({ key: c.key, header: c.header }))} />
+
+      <div className="flex gap-2 border-b border-slate-200">
+        <button type="button" onClick={() => setTab('reports')} className={`border-b-2 px-4 py-2 text-sm font-medium ${tab === 'reports' ? 'border-brand-700 text-brand-700' : 'border-transparent text-slate-500'}`}>Reports & Exports</button>
+        <button type="button" onClick={() => setTab('audit')} className={`border-b-2 px-4 py-2 text-sm font-medium ${tab === 'audit' ? 'border-brand-700 text-brand-700' : 'border-transparent text-slate-500'}`}>Audit & Login Logs</button>
+      </div>
+
+      {error && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>}
+
+      {tab === 'reports' ? (
+        <div className="space-y-4">
+          <form onSubmit={(e) => { e.preventDefault(); setPage(1); loadReport(type, filters, 1); }} className="card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+            <select className="input-field" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
+              <option value="enquiries">Enquiries Report</option>
+              <option value="registrations">Registrations Report</option>
+              <option value="admissions">Admissions Report</option>
+              <option value="batch_admissions">Batch-Wise Admissions</option>
+              <option value="students">Students Report</option>
+              <option value="batch_students">Batch-Wise Students</option>
+              <option value="staff">Staff Report</option>
+              <option value="attendance">Attendance Summary</option>
+              <option value="assignments">Assignments Overview</option>
+              <option value="exam_results">Exam Results</option>
+              <option value="department_performance">Department Performance</option>
+              <option value="subjects">Subjects & Credits</option>
+            </select>
+            <select className="input-field" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
+              <option value="">All Departments</option>
+              {departments.map((d) => <option key={d.DepartmentId} value={d.DepartmentId}>{d.DepartmentName}</option>)}
+            </select>
+            <select className="input-field" value={filters.courseId} onChange={(e) => setFilters({ ...filters, courseId: e.target.value })}>
+              <option value="">All Courses</option>
+              {courses.map((c) => <option key={c.CourseId} value={c.CourseId}>{c.CourseName}</option>)}
+            </select>
+            <select className="input-field" value={filters.classId} onChange={(e) => setFilters({ ...filters, classId: e.target.value })}>
+              <option value="">All Classes</option>
+              {classes.map((c) => <option key={c.ClassId} value={c.ClassId}>{c.ClassName}</option>)}
+            </select>
+            <select className="input-field" value={filters.sessionId} onChange={(e) => setFilters({ ...filters, sessionId: e.target.value })}>
+              <option value="">All Sessions</option>
+              {sessions.map((s) => <option key={s.SessionId} value={s.SessionId}>{s.SessionName}</option>)}
+            </select>
+            <select className="input-field" value={filters.semesterId} onChange={(e) => setFilters({ ...filters, semesterId: e.target.value })}>
+              <option value="">All Semesters</option>
+              {semesters.map((s) => <option key={s.SemesterId} value={s.SemesterId}>{s.SemesterName}</option>)}
+            </select>
+            <select className="input-field" value={filters.batchId} onChange={(e) => setFilters({ ...filters, batchId: e.target.value })}>
+              <option value="">All Batches</option>
+              {batches.map((b) => <option key={b.BatchId} value={b.BatchId}>{b.BatchName}</option>)}
+            </select>
+            <input type="date" className="input-field" value={filters.fromDate} onChange={(e) => setFilters({ ...filters, fromDate: e.target.value })} />
+            <input type="date" className="input-field" value={filters.toDate} onChange={(e) => setFilters({ ...filters, toDate: e.target.value })} />
+            <div className="flex gap-2">
+              <input className="input-field" placeholder="Search..." value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
+              <button type="submit" className="btn-primary px-3">Apply</button>
+            </div>
+          </form>
+
+          <DataTable rows={report.rows || []} columns={(report.columns || []).map((c) => ({ key: c.key, header: c.header }))} />
+
+          {report.meta && (
+            <div className="flex items-center justify-between text-xs text-slate-600">
+              <span>Page {report.meta.page} of {report.meta.totalPages} ({report.meta.total} records)</span>
+              <div className="flex gap-2">
+                <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="btn-secondary px-3 py-1 text-xs">Previous</button>
+                <button type="button" disabled={page >= report.meta.totalPages} onClick={() => setPage((p) => p + 1)} className="btn-secondary px-3 py-1 text-xs">Next</button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => { setAuditTab('activity'); setAuditPage(1); }} className={`rounded px-3 py-1.5 text-xs font-medium ${auditTab === 'activity' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700'}`}>Activity Logs</button>
+            <button type="button" onClick={() => { setAuditTab('logins'); setAuditPage(1); }} className={`rounded px-3 py-1.5 text-xs font-medium ${auditTab === 'logins' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700'}`}>Login History</button>
+            <button type="button" onClick={() => { setAuditTab('permissions'); setAuditPage(1); }} className={`rounded px-3 py-1.5 text-xs font-medium ${auditTab === 'permissions' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700'}`}>Permission Changes</button>
+          </div>
+
+          {auditTab !== 'permissions' && (
+            <form onSubmit={(e) => { e.preventDefault(); setAuditPage(1); loadAudit(auditTab, auditFilters, 1); }} className="card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+              {auditTab === 'activity' ? (
+                <input className="input-field" placeholder="Module (e.g. STUDENT)" value={auditFilters.moduleCode} onChange={(e) => setAuditFilters({ ...auditFilters, moduleCode: e.target.value.toUpperCase() })} />
+              ) : (
+                <select className="input-field" value={auditFilters.status} onChange={(e) => setAuditFilters({ ...auditFilters, status: e.target.value })}>
+                  <option value="">All Statuses</option>
+                  <option value="SUCCESS">SUCCESS</option>
+                  <option value="FAILED">FAILED</option>
+                  <option value="BLOCKED">BLOCKED</option>
+                </select>
+              )}
+              <input type="date" className="input-field" value={auditFilters.fromDate} onChange={(e) => setAuditFilters({ ...auditFilters, fromDate: e.target.value })} />
+              <input type="date" className="input-field" value={auditFilters.toDate} onChange={(e) => setAuditFilters({ ...auditFilters, toDate: e.target.value })} />
+              <input className="input-field" placeholder="Search..." value={auditFilters.search} onChange={(e) => setAuditFilters({ ...auditFilters, search: e.target.value })} />
+              <button type="submit" className="btn-primary">Filter</button>
+            </form>
+          )}
+
+          {auditTab === 'activity' && (
+            <DataTable
+              keyField="LogId"
+              rows={auditRows}
+              columns={[
+                { key: 'ModuleCode', header: 'Module' },
+                { key: 'ActionType', header: 'Action' },
+                { key: 'EntityType', header: 'Entity' },
+                { key: 'Username', header: 'User', render: (r) => r.Username || r.FullName || '-' },
+                { key: 'CreatedAt', header: 'Time', render: (r) => String(r.CreatedAt).slice(0, 19).replace('T', ' ') },
+              ]}
+            />
+          )}
+          {auditTab === 'logins' && (
+            <DataTable
+              keyField="LoginHistoryId"
+              rows={auditRows}
+              columns={[
+                { key: 'UsernameAttempted', header: 'Username' },
+                { key: 'Status', header: 'Status', render: (r) => <StatusBadge status={r.Status} /> },
+                { key: 'FailureReason', header: 'Reason' },
+                { key: 'IpAddress', header: 'IP' },
+                { key: 'CreatedAt', header: 'Time', render: (r) => String(r.CreatedAt).slice(0, 19).replace('T', ' ') },
+              ]}
+            />
+          )}
+          {auditTab === 'permissions' && (
+            <DataTable
+              keyField="HistoryId"
+              rows={auditRows}
+              columns={[
+                { key: 'TargetType', header: 'Target' },
+                { key: 'PermissionKey', header: 'Key' },
+                { key: 'OldValue', header: 'Old' },
+                { key: 'NewValue', header: 'New' },
+                { key: 'ChangedByName', header: 'Changed By' },
+                { key: 'ChangedAt', header: 'Time', render: (r) => String(r.ChangedAt).slice(0, 19).replace('T', ' ') },
+              ]}
+            />
+          )}
+          {auditTab !== 'permissions' && auditMeta && (
+            <div className="flex items-center justify-between text-xs text-slate-600">
+              <span>Page {auditMeta.page} of {auditMeta.totalPages} ({auditMeta.total} records)</span>
+              <div className="flex gap-2">
+                <button type="button" disabled={auditPage <= 1} onClick={() => setAuditPage((p) => p - 1)} className="btn-secondary px-3 py-1 text-xs">Previous</button>
+                <button type="button" disabled={auditPage >= auditMeta.totalPages} onClick={() => setAuditPage((p) => p + 1)} className="btn-secondary px-3 py-1 text-xs">Next</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -783,7 +985,7 @@ export function SettingsPage() {
           });
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   };
   useEffect(() => { load(); }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 

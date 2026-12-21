@@ -38,6 +38,78 @@ export const createCollege = createAsyncThunk(
   }
 );
 
+export const updateCollege = createAsyncThunk(
+  'superAdmin/updateCollege',
+  async ({ collegeId, form }, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.put(`/super-admin/colleges/${collegeId}`, form);
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to update college'));
+    }
+  }
+);
+
+export const fetchCollegeAdmins = createAsyncThunk(
+  'superAdmin/fetchCollegeAdmins',
+  async (collegeId, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.get(`/super-admin/colleges/${collegeId}/admins`);
+      return res.data.data || [];
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to fetch college admins'));
+    }
+  }
+);
+
+export const createCollegeAdmin = createAsyncThunk(
+  'superAdmin/createCollegeAdmin',
+  async ({ collegeId, payload }, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.post(`/super-admin/colleges/${collegeId}/admins`, payload);
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to create college admin'));
+    }
+  }
+);
+
+export const updateCollegeAdmin = createAsyncThunk(
+  'superAdmin/updateCollegeAdmin',
+  async ({ collegeId, userId, payload }, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.put(`/super-admin/colleges/${collegeId}/admins/${userId}`, payload);
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to update college admin'));
+    }
+  }
+);
+
+export const toggleCollegeAdminStatus = createAsyncThunk(
+  'superAdmin/toggleCollegeAdminStatus',
+  async ({ collegeId, userId, isActive }, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.patch(`/super-admin/colleges/${collegeId}/admins/${userId}/status`, { isActive });
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to update college admin status'));
+    }
+  }
+);
+
+export const resetCollegeAdminPassword = createAsyncThunk(
+  'superAdmin/resetCollegeAdminPassword',
+  async ({ collegeId, userId }, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.post(`/super-admin/colleges/${collegeId}/admins/${userId}/reset-password`, {});
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to reset college admin password'));
+    }
+  }
+);
+
 export const toggleCollegeStatus = createAsyncThunk(
   'superAdmin/toggleCollegeStatus',
   async ({ collegeId, status }, { rejectWithValue }) => {
@@ -76,12 +148,65 @@ export const saveCollegeModules = createAsyncThunk(
 
 export const fetchGlobalUsers = createAsyncThunk(
   'superAdmin/fetchGlobalUsers',
-  async (_, { rejectWithValue }) => {
+  async (params = {}, { rejectWithValue }) => {
     try {
-      const res = await apiClient.get('/super-admin/users');
-      return res.data.data || [];
+      const cleanParams = {};
+      Object.entries(params || {}).forEach(([k, v]) => {
+        if (v !== '' && v !== null && v !== undefined) cleanParams[k] = v;
+      });
+      const res = await apiClient.get('/super-admin/users', { params: cleanParams });
+      return { rows: res.data.data || [], meta: res.data.meta || null };
     } catch (err) {
       return rejectWithValue(extractApiError(err, 'Failed to load global users'));
+    }
+  }
+);
+
+export const fetchGlobalUserFilterOptions = createAsyncThunk(
+  'superAdmin/fetchGlobalUserFilterOptions',
+  async (collegeId = null, { rejectWithValue }) => {
+    try {
+      const params = collegeId ? { collegeId } : {};
+      const res = await apiClient.get('/super-admin/users/filter-options', { params });
+      return res.data.data || {};
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to load user filter options'));
+    }
+  }
+);
+
+export const createGlobalUser = createAsyncThunk(
+  'superAdmin/createGlobalUser',
+  async (payload, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.post('/super-admin/users', payload);
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to create user'));
+    }
+  }
+);
+
+export const updateGlobalUser = createAsyncThunk(
+  'superAdmin/updateGlobalUser',
+  async ({ userId, payload }, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.put(`/super-admin/users/${userId}`, payload);
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to update user'));
+    }
+  }
+);
+
+export const updateGlobalUserStatus = createAsyncThunk(
+  'superAdmin/updateGlobalUserStatus',
+  async ({ userId, payload }, { rejectWithValue }) => {
+    try {
+      const res = await apiClient.patch(`/super-admin/users/${userId}/status`, payload);
+      return res.data.data;
+    } catch (err) {
+      return rejectWithValue(extractApiError(err, 'Failed to update user status'));
     }
   }
 );
@@ -211,8 +336,21 @@ export const sendSmtpTestEmail = createAsyncThunk(
 const initialState = {
   dashboard: null,
   colleges: [],
+  collegeAdmins: [],
   collegeModules: [],
   globalUsers: [],
+  globalUsersMeta: null,
+  userFilterOptions: {
+    colleges: [],
+    roles: [],
+    departments: [],
+    courses: [],
+    sessions: [],
+    batches: [],
+    admissionBatches: [],
+    unlinkedStaff: [],
+    unlinkedStudents: [],
+  },
   opsRows: [],
   smtpConfigs: [],
   emailLogs: [],
@@ -224,16 +362,26 @@ const initialState = {
 const fetchThunks = [
   fetchSuperAdminDashboard,
   fetchColleges,
+  fetchCollegeAdmins,
   fetchCollegeModules,
   fetchGlobalUsers,
+  fetchGlobalUserFilterOptions,
   fetchSuperAdminOps,
   fetchSmtpAll,
 ];
 
 const actionThunks = [
   createCollege,
+  updateCollege,
+  createCollegeAdmin,
+  updateCollegeAdmin,
+  toggleCollegeAdminStatus,
+  resetCollegeAdminPassword,
   toggleCollegeStatus,
   saveCollegeModules,
+  createGlobalUser,
+  updateGlobalUser,
+  updateGlobalUserStatus,
   resetGlobalUserPassword,
   triggerPlatformBackup,
   saveSmtpConfig,
@@ -263,11 +411,18 @@ const superAdminSlice = createSlice({
       .addCase(fetchColleges.fulfilled, (state, action) => {
         state.colleges = action.payload;
       })
+      .addCase(fetchCollegeAdmins.fulfilled, (state, action) => {
+        state.collegeAdmins = action.payload;
+      })
       .addCase(fetchCollegeModules.fulfilled, (state, action) => {
         state.collegeModules = action.payload;
       })
       .addCase(fetchGlobalUsers.fulfilled, (state, action) => {
-        state.globalUsers = action.payload;
+        state.globalUsers = action.payload.rows;
+        state.globalUsersMeta = action.payload.meta;
+      })
+      .addCase(fetchGlobalUserFilterOptions.fulfilled, (state, action) => {
+        state.userFilterOptions = { ...state.userFilterOptions, ...action.payload };
       })
       .addCase(fetchSuperAdminOps.fulfilled, (state, action) => {
         state.opsRows = action.payload;
