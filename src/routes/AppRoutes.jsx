@@ -9,6 +9,7 @@ import SuperAdminLayout from '../layouts/SuperAdminLayout';
 import CollegeAdminLayout from '../layouts/CollegeAdminLayout';
 import StaffLayout from '../layouts/StaffLayout';
 import StudentLayout from '../layouts/StudentLayout';
+import SidebarMenus from '../pages/superadmin/SidebarMenus';
 
 import {
   SuperAdminDashboardPage,
@@ -58,6 +59,7 @@ export default function AppRoutes() {
           </ProtectedRoute>
         }
       >
+        <Route path="/super-admin/sidebar-menus" element={<SidebarMenus />} />
         <Route path="dashboard" element={<SuperAdminDashboardPage />} />
         <Route path="colleges" element={<CollegesPage />} />
         <Route path="users" element={<GlobalUsersPage />} />
