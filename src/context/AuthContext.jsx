@@ -6,6 +6,7 @@ export const AuthContext = createContext(null);
 
 export function getHomePathForUser(user) {
   if (!user) return '/login';
+  if (user.homeRoute) return user.homeRoute;
   if (user.userType === 'SUPER_ADMIN') return '/super-admin/dashboard';
   if (user.userType === 'STUDENT') return '/student/dashboard';
   if (user.userType === 'STAFF') return '/staff/dashboard';

@@ -1,18 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import * as Icons from 'lucide-react';
 import {
-  Building2,
   Copy,
   DatabaseBackup,
-  GraduationCap,
   KeyRound,
   Pencil,
   Plus,
   RefreshCw,
-  ShieldCheck,
   UserCog,
   UserPlus,
-  Users,
 } from 'lucide-react';
 import apiClient from '../../services/apiClient';
 import { DataTable, Modal, StatCard, StatusBadge } from '../../components/common/UIPrimitives';
@@ -37,23 +34,45 @@ import {
 export function SuperAdminDashboardPage() {
   const dispatch = useDispatch();
   const data = useSelector((state) => state.superAdmin.dashboard);
+  const [widgets, setWidgets] = useState([]);
 
   useEffect(() => {
     dispatch(fetchSuperAdminDashboard());
+    apiClient
+      .get('/metadata/dashboard-widgets', { params: { panelKey: 'SUPER_ADMIN' } })
+      .then((res) => setWidgets(res.data?.data || []))
+      .catch(() => {});
   }, [dispatch]);
 
   const o = data?.overview || {};
+  const resolveIcon = (name) => {
+    const Comp = typeof name === 'string' ? Icons[name] : null;
+    return typeof Comp === 'function' || (typeof Comp === 'object' && Comp !== null) ? Comp : Icons.Activity;
+  };
+  const widgetSubtitle = (metricKey) => {
+    if (metricKey === 'TotalColleges') return `${o.ActiveColleges || 0} active • ${o.InactiveColleges || 0} inactive`;
+    if (metricKey === 'TotalUsers') return `${o.ActiveUsers || 0} active • ${o.ActiveSessions || 0} live sessions`;
+    if (metricKey === 'TotalStudents') return `${o.TotalAdmissions || 0} admissions • ${o.TotalEnquiries || 0} enquiries`;
+    return undefined;
+  };
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold text-slate-900">Super Admin Overview</h2>
-        <p className="text-sm text-slate-500">Live SQL platform metrics across all onboarded colleges</p>
+        <p className="text-sm text-slate-500">Live SQL platform metrics with database-driven KPI widgets</p>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="Total Colleges" value={o.TotalColleges} subtitle={`${o.ActiveColleges || 0} active • ${o.InactiveColleges || 0} inactive`} icon={Building2} />
-        <StatCard title="Total Users" value={o.TotalUsers} subtitle={`${o.ActiveUsers || 0} active • ${o.ActiveSessions || 0} live sessions`} icon={Users} accent="bg-indigo-50 text-indigo-700" />
-        <StatCard title="Admins & HODs" value={`${o.TotalCollegeAdmins || 0} / ${o.TotalHods || 0}`} subtitle="College Admins / HODs" icon={ShieldCheck} accent="bg-blue-50 text-blue-700" />
-        <StatCard title="Students / Staff" value={`${o.TotalStudents || 0} / ${o.TotalStaff || 0}`} subtitle={`${o.TotalAdmissions || 0} admissions • ${o.TotalEnquiries || 0} enquiries`} icon={GraduationCap} accent="bg-emerald-50 text-emerald-700" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        {widgets.map((w) => (
+          <StatCard
+            key={w.key}
+            title={w.title}
+            value={o[w.metricKey]}
+            subtitle={widgetSubtitle(w.metricKey)}
+            icon={resolveIcon(w.icon)}
+            accent={w.accentClass || undefined}
+          />
+        ))}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

@@ -4,22 +4,8 @@ import apiClient from '../../services/apiClient';
 import { DataTable } from '../../components/common/UIPrimitives';
 import { extractApiError } from '../../redux/thunkHelper';
 
-const REPORT_TYPES = [
-  ['students', 'Students Directory'],
-  ['staff', 'Staff Directory'],
-  ['admissions', 'Admissions Report'],
-  ['registrations', 'Registrations Report'],
-  ['enquiries', 'Enquiries Report'],
-  ['attendance', 'Attendance Summary'],
-  ['assignments', 'Assignments Overview'],
-  ['exam_results', 'Examination Results'],
-  ['department_performance', 'Department Performance'],
-  ['subjects', 'Subjects & Credits'],
-  ['batch_admissions', 'Batch-Wise Admissions'],
-  ['batch_students', 'Batch-Wise Students'],
-];
-
 export default function SuperAdminReportsPage() {
+  const [reportDefs, setReportDefs] = useState([]);
   const [type, setType] = useState('students');
   const [filters, setFilters] = useState({
     collegeId: '', departmentId: '', courseId: '', classId: '', sessionId: '', semesterId: '', batchId: '', fromDate: '', toDate: '', search: '',
@@ -28,6 +14,18 @@ export default function SuperAdminReportsPage() {
   const [report, setReport] = useState({ title: '', columns: [], rows: [], meta: null });
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    apiClient.get('/metadata/reports', { params: { scope: 'GLOBAL' } })
+      .then((res) => {
+        const list = res.data?.data || [];
+        setReportDefs(list);
+        if (list.length > 0 && !list.some((r) => r.key === type)) {
+          setType(list[0].key);
+        }
+      })
+      .catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     apiClient.get('/super-admin/users/filter-options', { params: filters.collegeId ? { collegeId: filters.collegeId } : {} })
@@ -94,7 +92,7 @@ export default function SuperAdminReportsPage() {
         className="card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5"
       >
         <select className="input-field" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
-          {REPORT_TYPES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          {reportDefs.map((r) => <option key={r.key} value={r.key}>{r.title}</option>)}
         </select>
         <select className="input-field" value={filters.collegeId} onChange={(e) => setFilters({ ...filters, collegeId: e.target.value, departmentId: '', courseId: '', sessionId: '', batchId: '' })}>
           <option value="">All Colleges</option>

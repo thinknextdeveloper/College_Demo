@@ -605,6 +605,7 @@ export function ReportsPage() {
   const batches = byUrl['/college/academic/masters/batches?limit=200'] || EMPTY_LIST;
 
   const [tab, setTab] = useState('reports'); // 'reports' | 'audit'
+  const [reportDefs, setReportDefs] = useState([]);
   const [type, setType] = useState('students');
   const [filters, setFilters] = useState({
     departmentId: '', courseId: '', classId: '', sessionId: '', semesterId: '', batchId: '', fromDate: '', toDate: '', search: '',
@@ -629,7 +630,16 @@ export function ReportsPage() {
       '/college/academic/semesters',
       '/college/academic/masters/batches?limit=200',
     ]));
-  }, [dispatch]);
+    apiClient.get('/metadata/reports', { params: { scope: 'COLLEGE' } })
+      .then((res) => {
+        const list = res.data?.data || [];
+        setReportDefs(list);
+        if (list.length > 0 && !list.some((r) => r.key === type)) {
+          setType(list[0].key);
+        }
+      })
+      .catch(() => {});
+  }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadReport = async (nextType = type, nextFilters = filters, nextPage = page) => {
     setError('');
@@ -712,18 +722,9 @@ export function ReportsPage() {
         <div className="space-y-4">
           <form onSubmit={(e) => { e.preventDefault(); setPage(1); loadReport(type, filters, 1); }} className="card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
             <select className="input-field" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
-              <option value="enquiries">Enquiries Report</option>
-              <option value="registrations">Registrations Report</option>
-              <option value="admissions">Admissions Report</option>
-              <option value="batch_admissions">Batch-Wise Admissions</option>
-              <option value="students">Students Report</option>
-              <option value="batch_students">Batch-Wise Students</option>
-              <option value="staff">Staff Report</option>
-              <option value="attendance">Attendance Summary</option>
-              <option value="assignments">Assignments Overview</option>
-              <option value="exam_results">Exam Results</option>
-              <option value="department_performance">Department Performance</option>
-              <option value="subjects">Subjects & Credits</option>
+              {reportDefs.map((r) => (
+                <option key={r.key} value={r.key}>{r.title}</option>
+              ))}
             </select>
             <select className="input-field" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
               <option value="">All Departments</option>

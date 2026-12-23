@@ -4,7 +4,6 @@ import { CheckCircle2, Download, Edit3, Plus, Search, Star, Trash2, Upload, User
 import apiClient from '../../services/apiClient';
 import { DataTable, Modal, StatusBadge } from '../../components/common/UIPrimitives';
 import MasterCrudPanel from '../../components/academics/MasterCrudPanel';
-import { MASTER_CATEGORIES, MASTER_DEFS } from '../../config/academicMastersUi.config';
 import {
   deleteAcademicItem,
   fetchAcademicUrls,
@@ -15,34 +14,7 @@ import {
 } from '../../redux/slices/academicSlice';
 import { fetchStaff } from '../../redux/slices/peopleSlice';
 
-const CUSTOM_MASTER_TABS = new Set(['sessions', 'departments', 'classes', 'semesters', 'subjects']);
-const OPERATIONAL_TABS = new Set(['allocations', 'timetables', 'calendar', 'holidays']);
 const EMPTY_LIST = [];
-const ACADEMIC_URLS = [
-  '/college/academic/sessions',
-  '/college/academic/departments',
-  '/college/academic/courses',
-  '/college/academic/masters/specializations?limit=200',
-  '/college/academic/classes',
-  '/college/academic/masters/batches?limit=200',
-  '/college/academic/semesters',
-  '/college/academic/sections',
-  '/college/academic/subjects',
-  '/college/academic/masters/regulations?limit=200',
-  '/college/academic/masters/shifts?limit=200',
-  '/college/academic/masters/buildings?limit=200',
-  '/college/academic/masters/lecture-periods?limit=200',
-  '/college/academic/masters/time-slots?limit=200',
-  '/college/academic/masters/working-days?limit=200',
-  '/college/academic/masters/classrooms?limit=200',
-  '/college/academic/masters/laboratories?limit=200',
-  '/college/academic/masters/exam-types?limit=200',
-  '/college/academic/hod-candidates',
-  '/college/academic/allocations',
-  '/college/academic/timetables',
-  '/college/academic/calendar',
-  '/college/academic/holidays',
-];
 
 export default function AcademicManagementPage() {
   const dispatch = useDispatch();
@@ -51,35 +23,52 @@ export default function AcademicManagementPage() {
   const actionStatus = useSelector((state) => state.academics.actionStatus);
   const staffList = useSelector((state) => state.people.staff);
 
-  const [categoryKey, setCategoryKey] = useState('ACADEMIC_STRUCTURE');
-  const [tab, setTab] = useState('sessions');
-  const loading = academicStatus === 'loading';
+  const [academicConfig, setAcademicConfig] = useState({
+    categories: [],
+    masters: {},
+    lookupUrlsByKey: {},
+    lookupUrls: [],
+    customTabs: [],
+    operationalTabs: [],
+    exportableKeys: [],
+    importableKeys: [],
+  });
+  const [lookupOptions, setLookupOptions] = useState({
+    ACTIVE_FILTER: [],
+    SUBJECT_TYPE: [],
+    DAY_OF_WEEK: [],
+  });
+  const [configLoading, setConfigLoading] = useState(true);
+  const [categoryKey, setCategoryKey] = useState('');
+  const [tab, setTab] = useState('');
+  const loading = configLoading || academicStatus === 'loading';
   const busy = actionStatus === 'loading';
   const [feedback, setFeedback] = useState(null);
 
-  const sessions = byUrl['/college/academic/sessions'] || EMPTY_LIST;
-  const departments = byUrl['/college/academic/departments'] || EMPTY_LIST;
-  const courses = byUrl['/college/academic/courses'] || EMPTY_LIST;
-  const specializations = byUrl['/college/academic/masters/specializations?limit=200'] || EMPTY_LIST;
-  const classes = byUrl['/college/academic/classes'] || EMPTY_LIST;
-  const batches = byUrl['/college/academic/masters/batches?limit=200'] || EMPTY_LIST;
-  const semesters = byUrl['/college/academic/semesters'] || EMPTY_LIST;
-  const sections = byUrl['/college/academic/sections'] || EMPTY_LIST;
-  const subjects = byUrl['/college/academic/subjects'] || EMPTY_LIST;
-  const regulations = byUrl['/college/academic/masters/regulations?limit=200'] || EMPTY_LIST;
-  const shifts = byUrl['/college/academic/masters/shifts?limit=200'] || EMPTY_LIST;
-  const buildings = byUrl['/college/academic/masters/buildings?limit=200'] || EMPTY_LIST;
-  const periods = byUrl['/college/academic/masters/lecture-periods?limit=200'] || EMPTY_LIST;
-  const timeSlots = byUrl['/college/academic/masters/time-slots?limit=200'] || EMPTY_LIST;
-  const workingDays = byUrl['/college/academic/masters/working-days?limit=200'] || EMPTY_LIST;
-  const classrooms = byUrl['/college/academic/masters/classrooms?limit=200'] || EMPTY_LIST;
-  const laboratories = byUrl['/college/academic/masters/laboratories?limit=200'] || EMPTY_LIST;
-  const examTypes = byUrl['/college/academic/masters/exam-types?limit=200'] || EMPTY_LIST;
-  const hodCandidates = byUrl['/college/academic/hod-candidates'] || EMPTY_LIST;
-  const allocations = byUrl['/college/academic/allocations'] || EMPTY_LIST;
-  const timetables = byUrl['/college/academic/timetables'] || EMPTY_LIST;
-  const calendar = byUrl['/college/academic/calendar'] || EMPTY_LIST;
-  const holidays = byUrl['/college/academic/holidays'] || EMPTY_LIST;
+  const u = (k) => academicConfig.lookupUrlsByKey?.[k];
+  const sessions = (u('sessions') && byUrl[u('sessions')]) || EMPTY_LIST;
+  const departments = (u('departments') && byUrl[u('departments')]) || EMPTY_LIST;
+  const courses = (u('courses') && byUrl[u('courses')]) || EMPTY_LIST;
+  const specializations = (u('specializations') && byUrl[u('specializations')]) || EMPTY_LIST;
+  const classes = (u('classes') && byUrl[u('classes')]) || EMPTY_LIST;
+  const batches = (u('batches') && byUrl[u('batches')]) || EMPTY_LIST;
+  const semesters = (u('semesters') && byUrl[u('semesters')]) || EMPTY_LIST;
+  const sections = (u('sections') && byUrl[u('sections')]) || EMPTY_LIST;
+  const subjects = (u('subjects') && byUrl[u('subjects')]) || EMPTY_LIST;
+  const regulations = (u('regulations') && byUrl[u('regulations')]) || EMPTY_LIST;
+  const shifts = (u('shifts') && byUrl[u('shifts')]) || EMPTY_LIST;
+  const buildings = (u('buildings') && byUrl[u('buildings')]) || EMPTY_LIST;
+  const periods = (u('lecture-periods') && byUrl[u('lecture-periods')]) || EMPTY_LIST;
+  const timeSlots = (u('time-slots') && byUrl[u('time-slots')]) || EMPTY_LIST;
+  const workingDays = (u('working-days') && byUrl[u('working-days')]) || EMPTY_LIST;
+  const classrooms = (u('classrooms') && byUrl[u('classrooms')]) || EMPTY_LIST;
+  const laboratories = (u('laboratories') && byUrl[u('laboratories')]) || EMPTY_LIST;
+  const examTypes = (u('exam-types') && byUrl[u('exam-types')]) || EMPTY_LIST;
+  const hodCandidates = (u('hodCandidates') && byUrl[u('hodCandidates')]) || EMPTY_LIST;
+  const allocations = (u('allocations') && byUrl[u('allocations')]) || EMPTY_LIST;
+  const timetables = (u('timetables') && byUrl[u('timetables')]) || EMPTY_LIST;
+  const calendar = (u('calendar') && byUrl[u('calendar')]) || EMPTY_LIST;
+  const holidays = (u('holidays') && byUrl[u('holidays')]) || EMPTY_LIST;
 
   // Filters for core custom tabs
   const [search, setSearch] = useState('');
@@ -99,8 +88,10 @@ export default function AcademicManagementPage() {
   const [batchStudentsModal, setBatchStudentsModal] = useState(null);
   const [importingExcel, setImportingExcel] = useState(false);
 
-  const exportableTabs = new Set(['sessions', 'departments', 'courses', 'classes', 'semesters', 'sections', 'subjects']);
-  const importableTabs = new Set(['departments', 'courses', 'subjects']);
+  const exportableTabs = useMemo(() => new Set(academicConfig.exportableKeys || []), [academicConfig.exportableKeys]);
+  const importableTabs = useMemo(() => new Set(academicConfig.importableKeys || []), [academicConfig.importableKeys]);
+  const customMasterTabs = useMemo(() => new Set(academicConfig.customTabs || []), [academicConfig.customTabs]);
+  const operationalTabs = useMemo(() => new Set(academicConfig.operationalTabs || []), [academicConfig.operationalTabs]);
 
   const handleExportAcademicExcel = async () => {
     setFeedback(null);
@@ -139,20 +130,57 @@ export default function AcademicManagementPage() {
     }
   };
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (overrideUrls = null) => {
+    const urls = Array.isArray(overrideUrls) ? overrideUrls : (academicConfig.lookupUrls || []);
+    if (!urls.length) return;
     try {
       await Promise.all([
-        dispatch(fetchAcademicUrls(ACADEMIC_URLS)).unwrap(),
+        dispatch(fetchAcademicUrls(urls)).unwrap(),
         dispatch(fetchStaff()).catch(() => []),
       ]);
     } catch (errMsg) {
       setFeedback({ type: 'error', text: errMsg || 'Failed to load academic records.' });
     }
-  }, [dispatch]);
+  }, [dispatch, academicConfig.lookupUrls]);
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    let active = true;
+    (async () => {
+      setConfigLoading(true);
+      try {
+        const [cfgRes, lkpRes] = await Promise.all([
+          apiClient.get('/metadata/academic-config'),
+          apiClient.get('/metadata/lookups', { params: { types: 'ACTIVE_FILTER,SUBJECT_TYPE,DAY_OF_WEEK' } }),
+        ]);
+        if (!active) return;
+        const cfg = cfgRes.data?.data || {};
+        setAcademicConfig({
+          categories: cfg.categories || [],
+          masters: cfg.masters || {},
+          lookupUrlsByKey: cfg.lookupUrlsByKey || {},
+          lookupUrls: cfg.lookupUrls || [],
+          customTabs: cfg.customTabs || [],
+          operationalTabs: cfg.operationalTabs || [],
+          exportableKeys: cfg.exportableKeys || [],
+          importableKeys: cfg.importableKeys || [],
+        });
+        setLookupOptions((prev) => ({ ...prev, ...(lkpRes.data?.data || {}) }));
+        const firstCat = cfg.categories?.[0];
+        if (firstCat) {
+          setCategoryKey(firstCat.key);
+          setTab(firstCat.items?.[0]?.key || '');
+        }
+        if (Array.isArray(cfg.lookupUrls) && cfg.lookupUrls.length > 0) {
+          await loadAll(cfg.lookupUrls);
+        }
+      } catch (err) {
+        if (active) setFeedback({ type: 'error', text: err?.response?.data?.message || 'Failed to load academic metadata configuration.' });
+      } finally {
+        if (active) setConfigLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lookups = useMemo(
     () => ({
@@ -177,8 +205,8 @@ export default function AcademicManagementPage() {
   );
 
   const activeCategory = useMemo(
-    () => MASTER_CATEGORIES.find((c) => c.key === categoryKey) || MASTER_CATEGORIES[0],
-    [categoryKey]
+    () => academicConfig.categories.find((c) => c.key === categoryKey) || academicConfig.categories[0] || { key: '', label: '', items: [] },
+    [academicConfig.categories, categoryKey]
   );
 
   const switchCategory = (cat) => {
@@ -381,9 +409,9 @@ export default function AcademicManagementPage() {
     return [];
   }, [tab, sessions, departments, classes, semesters, subjects, search, statusFilter, deptFilter, sessionFilter, classFilter, semesterFilter, subjectTypeFilter]);
 
-  const isCustomMaster = CUSTOM_MASTER_TABS.has(tab);
-  const registryMasterDef = MASTER_DEFS[tab] || null;
-  const isOperationalTab = OPERATIONAL_TABS.has(tab);
+  const isCustomMaster = customMasterTabs.has(tab);
+  const registryMasterDef = academicConfig.masters?.[tab] || null;
+  const isOperationalTab = operationalTabs.has(tab);
 
   const renderMasterActions = (row, idField) => (
     <div className="flex flex-wrap gap-1.5">
@@ -425,9 +453,9 @@ export default function AcademicManagementPage() {
         </div>
       </div>
 
-      {/* Category Pills */}
+      {/* Category Pills (Database-Driven) */}
       <div className="flex flex-wrap gap-2">
-        {MASTER_CATEGORIES.map((cat) => (
+        {academicConfig.categories.map((cat) => (
           <button
             key={cat.key}
             type="button"
@@ -494,9 +522,9 @@ export default function AcademicManagementPage() {
               <input className="input-field pl-9" placeholder={`Search ${tab}...`} value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             <select className="input-field" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="ALL">All Statuses</option>
-              <option value="ACTIVE">Active Only</option>
-              <option value="INACTIVE">Inactive Only</option>
+              {(lookupOptions.ACTIVE_FILTER || []).map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
             </select>
             {(tab === 'classes' || tab === 'subjects') && (
               <select className="input-field" value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
@@ -524,9 +552,9 @@ export default function AcademicManagementPage() {
                 </select>
                 <select className="input-field" value={subjectTypeFilter} onChange={(e) => setSubjectTypeFilter(e.target.value)}>
                   <option value="">All Types</option>
-                  <option value="THEORY">Theory</option>
-                  <option value="PRACTICAL">Practical</option>
-                  <option value="BOTH">Both</option>
+                  {(lookupOptions.SUBJECT_TYPE || []).map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
                 </select>
               </>
             )}
@@ -708,7 +736,9 @@ export default function AcademicManagementPage() {
                 </select>
                 <select className="input-field" required value={extraForm.dayOfWeek || ''} onChange={(e) => setExtraForm({ ...extraForm, dayOfWeek: e.target.value })}>
                   <option value="">Day of Week *</option>
-                  {['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'].map((d) => <option key={d} value={d}>{d}</option>)}
+                  {(lookupOptions.DAY_OF_WEEK || []).map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
                 </select>
                 <input className="input-field" placeholder="Start (09:00)" required value={extraForm.startTime || ''} onChange={(e) => setExtraForm({ ...extraForm, startTime: e.target.value })} />
                 <input className="input-field" placeholder="End (10:00)" required value={extraForm.endTime || ''} onChange={(e) => setExtraForm({ ...extraForm, endTime: e.target.value })} />
@@ -1032,9 +1062,9 @@ export default function AcademicManagementPage() {
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">Subject Type *</label>
                 <select className="input-field" value={form.subjectType || 'THEORY'} onChange={(e) => setForm({ ...form, subjectType: e.target.value })}>
-                  <option value="THEORY">Theory</option>
-                  <option value="PRACTICAL">Practical</option>
-                  <option value="BOTH">Both</option>
+                  {(lookupOptions.SUBJECT_TYPE || []).map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
                 </select>
               </div>
               <div>

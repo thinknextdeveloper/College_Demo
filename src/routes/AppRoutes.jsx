@@ -18,6 +18,7 @@ import {
 import GlobalUsersPage from '../pages/superAdmin/GlobalUsersPage';
 import SuperAdminReportsPage from '../pages/superAdmin/SuperAdminReportsPage';
 import SmtpManagerPage from '../pages/superAdmin/SmtpManagerPage';
+import MenuManagerPage from '../pages/superAdmin/MenuManagerPage';
 import CollegeDashboardPage from '../pages/collegeAdmin/CollegeDashboardPage';
 import { EnquiriesPage, RegistrationsPage, AdmissionsPage } from '../pages/collegeAdmin/AdmissionWorkflowPages';
 import { StudentsPage, StaffPage } from '../pages/collegeAdmin/PeopleAndAcademicPages';
@@ -62,6 +63,7 @@ export default function AppRoutes() {
         <Route path="colleges" element={<CollegesPage />} />
         <Route path="users" element={<GlobalUsersPage />} />
         <Route path="modules" element={<CollegesPage />} />
+        <Route path="menus" element={<MenuManagerPage />} />
         <Route path="reports" element={<SuperAdminReportsPage />} />
         <Route path="activity-logs" element={<SuperAdminOpsPage mode="activityLogs" />} />
         <Route path="login-history" element={<SuperAdminOpsPage mode="loginHistory" />} />
@@ -94,6 +96,7 @@ export default function AppRoutes() {
         <Route path="communication" element={<CommunicationPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="rbac" element={<RbacPage />} />
+        <Route path="menus" element={<MenuManagerPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
 

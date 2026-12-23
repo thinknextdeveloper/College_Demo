@@ -2,17 +2,26 @@ import React, { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import * as Icons from 'lucide-react';
-import { Bell, KeyRound, LogOut, Menu, Search, X } from 'lucide-react';
+import { Bell, ChevronDown, ChevronRight, KeyRound, LogOut, Menu, Search, X } from 'lucide-react';
 import { useAuth, usePermission } from '../hooks/usePermission';
 import { changePassword, clearSearchResults, fetchNotifications, searchGlobal } from '../redux/slices/authSlice';
 
-export default function BasePanelShell({ panelTitle, accentClass = 'bg-slate-900', navItems = [], enableGlobalSearch = false }) {
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function resolveSafeIcon(iconName) {
+  if (typeof iconName !== 'string') return Icons.Circle;
+  const Comp = Icons[iconName];
+  return typeof Comp === 'function' || (typeof Comp === 'object' && Comp !== null) ? Comp : Icons.Circle;
+}
+
+export default function BasePanelShell({ panelTitle, accentClass = 'bg-slate-900', enableGlobalSearch = false }) {
   const dispatch = useDispatch();
   const { user, logout, refreshUser } = useAuth();
   const { can, isModuleEnabled } = usePermission();
   const { searchResults, notifications, passwordStatus } = useSelector((state) => state.auth);
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState({});
   const [searchQuery, setSearchQuery] = useState('');
   const [showNotifs, setShowNotifs] = useState(false);
   const [pwdModalOpen, setPwdModalOpen] = useState(false);
@@ -20,11 +29,28 @@ export default function BasePanelShell({ panelTitle, accentClass = 'bg-slate-900
   const [pwdMsg, setPwdMsg] = useState(null);
   const pwdSaving = passwordStatus === 'loading';
 
-  const visibleNav = navItems.filter((item) => {
-    if (item.moduleCode && !isModuleEnabled(item.moduleCode)) return false;
-    if (item.permission && !can(item.permission)) return false;
-    return true;
-  });
+  // Database-driven menu tree from SQL Server (dbo.Menus), defensively filtered on client too
+  const filterTree = (items = []) =>
+    items
+      .filter((item) => {
+        if (item.moduleCode && !isModuleEnabled(item.moduleCode)) return false;
+        if (item.permission && !can(item.permission)) return false;
+        return true;
+      })
+      .map((item) => ({
+        ...item,
+        children: Array.isArray(item.children) ? filterTree(item.children) : [],
+      }));
+
+  const visibleNav = filterTree(Array.isArray(user?.menus) ? user.menus : []);
+  const sidebarStyle =
+    user?.themeColor && HEX_COLOR_RE.test(user.themeColor)
+      ? { backgroundColor: user.themeColor }
+      : undefined;
+
+  const toggleGroup = (menuId) => {
+    setExpandedGroups((prev) => ({ ...prev, [menuId]: prev[menuId] === false ? true : prev[menuId] === true ? false : false }));
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -70,6 +96,50 @@ export default function BasePanelShell({ panelTitle, accentClass = 'bg-slate-900
     }
   };
 
+  const renderMenuItem = (item, depth = 0) => {
+    const IconComp = resolveSafeIcon(item.icon);
+    const hasChildren = Array.isArray(item.children) && item.children.length > 0;
+    const isExpanded = expandedGroups[item.menuId] !== false;
+
+    if (hasChildren) {
+      return (
+        <div key={item.menuId || item.path} className="space-y-0.5">
+          <button
+            type="button"
+            onClick={() => toggleGroup(item.menuId)}
+            className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-white/80 transition hover:bg-white/10 hover:text-white ${depth > 0 ? 'pl-7' : ''}`}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <IconComp className="h-4 w-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </span>
+            {isExpanded ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
+          </button>
+          {isExpanded && (
+            <div className="space-y-0.5">
+              {item.children.map((child) => renderMenuItem(child, depth + 1))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <NavLink
+        key={item.menuId || item.path}
+        to={item.path}
+        onClick={() => setSidebarOpen(false)}
+        className={({ isActive }) =>
+          `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${depth > 0 ? 'pl-8 text-xs' : ''} ${isActive ? 'bg-white/15 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white'
+          }`
+        }
+      >
+        <IconComp className="h-4 w-4 shrink-0" />
+        <span className="truncate">{item.label}</span>
+      </NavLink>
+    );
+  };
+
   return (
     <div className="flex min-h-screen bg-slate-50">
       {/* Mobile backdrop */}
@@ -79,12 +149,15 @@ export default function BasePanelShell({ panelTitle, accentClass = 'bg-slate-900
 
       {/* Sidebar */}
       <aside
+        style={sidebarStyle}
         className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col ${accentClass} text-white transition-transform lg:static lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
       >
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-white/70">{panelTitle}</p>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-widest text-white/70">
+              {user?.roleName || panelTitle}
+            </p>
             <h1 className="mt-0.5 truncate text-base font-bold">
               {user?.collegeName || 'Multi-College ERP'}
             </h1>
@@ -95,23 +168,11 @@ export default function BasePanelShell({ panelTitle, accentClass = 'bg-slate-900
         </div>
 
         <nav className={`flex-1 space-y-1 overflow-y-auto px-3 py-4 ${user?.mustChangePassword ? 'pointer-events-none opacity-50' : ''}`}>
-          {visibleNav.map((item) => {
-            const IconComp = Icons[item.icon] || Icons.Circle;
-            return (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                onClick={() => setSidebarOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${isActive ? 'bg-white/15 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white'
-                  }`
-                }
-              >
-                <IconComp className="h-4 w-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </NavLink>
-            );
-          })}
+          {visibleNav.length === 0 ? (
+            <p className="px-3 py-4 text-xs text-white/60">No menu items assigned.</p>
+          ) : (
+            visibleNav.map((item) => renderMenuItem(item, 0))
+          )}
         </nav>
 
         <div className="border-t border-white/10 p-4 text-xs">
